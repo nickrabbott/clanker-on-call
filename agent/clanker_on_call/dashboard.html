@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clanker on Call · TV guide</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1116;color:#ecf1f4;font:15px/1.5 system-ui,sans-serif;--dim:#a1afbc;--mint:#65e5bb;--edge:#28343d}
+header{border-bottom:1px solid var(--edge);background:#0f171e}
+nav,main{width:min(1040px,92%);margin:auto}nav,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}nav{height:72px}nav strong{display:flex;align-items:center;gap:12px;font-size:18px;letter-spacing:-.6px}
+svg{color:var(--mint);width:32px}
+button,select{color:inherit;background:#15202a;border:1px solid #394957;border-radius:8px;min-height:42px;padding:8px 13px;font:inherit;cursor:pointer}
+button:hover,select:hover{border-color:var(--mint)}
+main{padding:34px 0 60px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(29px,5vw,46px);letter-spacing:-1.6px;line-height:1.2;margin:8px 0}
+h2{font-size:20px;letter-spacing:-.5px}h3{font-size:16px}
+small,.muted,footer{color:var(--dim)}.label,b,code{font:600 11px/1.6 ui-monospace,monospace;letter-spacing:1.1px;text-transform:uppercase}
+.label{color:var(--dim)}#mode{color:var(--mint)}#hero{padding:8px 0 30px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:12px}
+article,.panel{border:1px solid var(--edge);background:#111b23;border-radius:14px;padding:20px;overflow-wrap:anywhere}
+article p{margin:7px 0 18px;color:#bac6d1;font-size:14px}
+b{border:1px solid currentColor;border-radius:20px;padding:2px 10px;letter-spacing:.6px}
+.ok,.completed{color:var(--mint)}.failing,.error{color:#ff8986}.unknown,.interrupted,.budget_exhausted,.running,.inconclusive{color:#ffca79}
+.strip{display:flex;gap:4px;margin-top:auto}.strip i{flex:1;height:14px;border-radius:2px;background:currentColor}
+.strip i.empty{color:#25323c}article{display:flex;flex-direction:column}
+section{margin-top:32px}.heading{margin-bottom:14px;flex-wrap:wrap}
+.panel p{margin:5px 0 16px;white-space:pre-wrap}
+code{color:#9bb4c7;letter-spacing:0;text-transform:none}
+select{max-width:100%;font-size:14px}footer{padding-top:22px;font-size:13px}
+#warning{color:#ffca79}#warning:not(:empty){padding-bottom:18px}
+@media(max-width:640px){.grid{grid-template-columns:1fr}main{padding-top:20px}article,.panel{padding:16px}nav{height:62px}nav strong{font-size:16px}article p{margin-bottom:12px}.strip i{height:10px}}
+.title{align-items:flex-start;flex-wrap:wrap}.title h3{font-size:20px;flex:1 1 220px}
+.stats,.body{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.stats{padding:16px 0;margin-bottom:22px;border-block:1px solid var(--edge)}
+.stats strong{font-size:17px;font-variant-numeric:tabular-nums}
+.body{grid-template-columns:1.25fr 1fr;gap:32px}
+.timeline>.label{margin-bottom:12px}
+.step{position:relative;margin-left:5px;padding:0 0 16px 18px;border-left:1px solid #36515a;font-weight:600}
+.step:last-child{border-color:transparent;padding-bottom:0}
+.step:before{content:'';position:absolute;left:-5px;top:6px;background:var(--mint);width:9px;height:9px;border-radius:50%;box-shadow:0 0 0 4px #111b23}
+.step small{display:block;font-weight:400;margin-bottom:6px}
+details{font-size:14px;font-weight:400;border-bottom:1px solid var(--edge)}
+summary{cursor:pointer;min-height:46px;padding:7px 0}
+summary::-webkit-details-marker{display:none}
+summary:hover,.tool:before{color:var(--mint)}
+.tool{flex:1}.tool:before{content:'▸';margin-right:7px}details[open] .tool:before{content:'▾'}
+summary code,summary b{white-space:nowrap}summary b{padding:1px 6px}
+dl{display:grid;grid-template-columns:1fr 1.35fr;gap:6px;margin:6px 0}
+dt{color:var(--dim);text-transform:capitalize}dd{margin:0;text-align:right}
+.identifier{font:11px monospace;color:var(--dim);padding:8px 0 12px}
+@media(max-width:880px){.body{grid-template-columns:minmax(0,1fr);gap:10px}}
+@media(max-width:640px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}select{width:100%;font-size:16px}.title h3{font-size:18px}.step{padding-left:13px}summary.row{gap:5px}.strip{gap:3px}}
+</style>
+<header><nav><strong><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="2" y="2" width="32" height="32" rx="9"/><path d="M6 19h6l4-10 5 18 3-8h6"/></svg>Clanker on Call</strong><button id="refresh">Refresh</button></nav></header>
+<main>
+<div id="warning" role="alert"></div>
+<div id="hero"><div class="label" id="mode">TV guide · Read only</div>
+<h1 id="headline">Connecting…</h1><p class="muted" id="stamp"></p></div>
+<div class="row heading"><h2>Service checks</h2><small>Last 24 rounds · newest at right</small></div>
+<div id="checks" class="grid"></div>
+<section><div class="row heading"><h2>Investigations</h2>
+<select id="pick" aria-label="Select investigation" hidden></select></div>
+<div class="panel" id="investigation"></div></section>
+<footer>Read-only diagnostics · Dashboard refreshes every 10 seconds · Times shown in your time zone</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+const names={'jellyfin':'Jellyfin','export':'Ubuntu export','xmltv-file':'XMLTV file','jellyfin-guide':'Jellyfin guide'}
+const date=t=>new Date(t*1000).toLocaleString()
+function add(parent,tag,text,style=''){
+ const node=document.createElement(tag);node.textContent=text;node.className=style;parent.append(node);return node
+}
+const labels={get_jellyfin_health:'Jellyfin health',get_jellyfin_guide_coverage:'Jellyfin guide coverage',get_jellyfin_refresh_status:'Guide refresh',get_export_status:'Ubuntu export',get_export_logs:'Export journal',get_xmltv_coverage:'XMLTV coverage'}
+function relative(age){
+ const seconds=Math.max(0,Math.floor(age))
+ return seconds<60?'just now':seconds<3600?Math.floor(seconds/60)+' min ago':seconds<86400?Math.floor(seconds/3600)+' h ago':Math.floor(seconds/86400)+' d ago'
+}
+function evidence(parent,e,report){
+ const details=add(parent,'details','')
+ details.dataset.call=e.id
+ const row=add(details,'summary','','row')
+ add(row,'span',labels[e.tool]||e.tool,'tool')
+ add(row,'code',e.ms+' ms')
+ const failed=e.error||e.read_failed
+ const cited=report?.evidence_ids?.includes(e.id)
+ add(row,'b',failed?'Failed':cited?'Cited':'Read',failed?'error':'ok')
+ if(failed)add(details,'div',e.error||'Service read failed','error')
+ if(e.truncated)add(details,'div','Result exceeded the size limit','unknown')
+ const fields=Object.entries(e.evidence||{})
+ if(fields.length){
+  const dl=add(details,'dl','')
+  for(const [key,value] of fields){
+   add(dl,'dt',key.replaceAll('_',' ').replace(/([a-z])([A-Z])/g,'$1 $2'))
+   add(dl,'dd',String(value))
+  }
+ }else add(details,'small','No evidence snapshot stored.')
+ add(details,'div',e.id,'identifier')
+}
+let runs=[],busy=false,rendered=''
+function showRun(){
+ const root=$('investigation'),run=runs.find(r=>r.id===$('pick').value)
+ const version=JSON.stringify(run||null)
+ if(version===rendered)return
+ rendered=version
+ const opened=root.dataset.run===run?.id?[...root.querySelectorAll('details[open]')].map(d=>d.dataset.call):[]
+ root.replaceChildren()
+ if(!run){add(root,'p','No investigations recorded yet.','muted');return}
+ root.dataset.run=run.id
+ const title=add(root,'div','','row title')
+ add(title,'h3',run.summary)
+ add(title,'b',run.state.replaceAll('_',' '),run.state)
+ add(root,'p',run.source+' · '+date(run.at),'muted')
+ const turns=run.events.filter(e=>e.turn),calls=run.events.filter(e=>e.tool)
+ const tokens=turns.reduce((n,t)=>n+t.input+t.output,0)
+ const last=run.events.at(-1)?.at
+ const elapsed=run.state==='completed'&&last>=run.at?('~'+(last-run.at).toFixed(1)+' s'):'—'
+ const stats=add(root,'div','','stats')
+ for(const [label,value] of [['Model',turns[0]?.model||'Unrecorded'],['Duration',elapsed],['Tool calls',calls.length],['Tokens',tokens.toLocaleString()]]){
+  const cell=add(stats,'div','')
+  add(cell,'div',label,'label');add(cell,'strong',value)
+ }
+ const body=add(root,'div','','body')
+ const report=add(body,'div','')
+ if(run.report){
+  for(const [key,label] of Object.entries({summary:'Findings',hypothesis:'Assessment',recommendation:'Recommended action'})){
+   if(run.report[key]){add(report,'div',label,'label');add(report,'p',run.report[key])}
+  }
+ }else add(report,'p',run.state==='running'?'Investigation in progress…':'No report submitted.','muted')
+ const timeline=add(body,'div','','timeline')
+ add(timeline,'div','Execution timeline','label')
+ const step=text=>add(timeline,'div',text,'step')
+ step('Investigation started')
+ let group=timeline
+ for(const e of run.events){
+  if(e.turn){
+   group=step('Model turn '+e.turn)
+   add(group,'small',e.input.toLocaleString()+' input · '+e.output.toLocaleString()+' output tokens')
+  }else if(e.tool)evidence(group,e,run.report)
+ }
+ step(run.state==='completed'?'Report submitted':run.state==='running'?'Working…':'Stopped · '+run.state.replaceAll('_',' '))
+ for(const d of root.querySelectorAll('details'))d.open=opened.includes(d.dataset.call)
+}
+function render(data){
+ const last=data.samples[0],checks=last?.checks||[]
+ const stale=last&&data.now-last.at>data.interval+data.deadline+90
+ const issues=checks.filter(c=>c.status!=='ok').length
+ $('mode').textContent='TV guide · '+(data.auto?'Automatic investigation':'Monitoring only')
+ $('headline').textContent=!last?'Waiting for first checks':stale?'Checks overdue':issues?issues+' check'+(issues>1?'s':'')+' need'+(issues===1?'s':'')+' attention':'All checks healthy'
+ $('headline').className=stale||issues?'unknown':''
+ $('stamp').textContent=last?'Checked '+relative(data.now-last.at)+' · '+date(last.at):'No observations recorded yet.'
+ $('checks').replaceChildren()
+ for(const c of checks){
+  const card=add($('checks'),'article','')
+  const top=add(card,'div','','row')
+  add(top,'h3',names[c.name]||c.name)
+  add(top,'b',c.status,c.status)
+  add(card,'p',c.detail)
+  const strip=add(card,'div','','strip')
+  for(let i=23;i>=0;i--){
+   const sample=data.samples[i],status=sample?.checks.find(v=>v.name===c.name)?.status
+   add(strip,'i','',status||'empty').title=status?date(sample.at)+' · '+status:'No sample'
+  }
+ }
+ const pick=$('pick'),old=pick.value,latest=runs[0]?.id
+ runs=data.runs;pick.hidden=!runs.length;pick.replaceChildren()
+ for(const r of runs)add(pick,'option',date(r.at)+' · '+r.source).value=r.id
+ if(old!==latest&&runs.some(r=>r.id===old))pick.value=old
+ showRun()
+}
+async function update(){
+ if(busy)return
+ busy=true
+ try{
+  const response=await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(8000)})
+  if(!response.ok)throw Error()
+  render(await response.json());$('warning').textContent=''
+ }catch{$('warning').textContent='Connection lost. Displayed results may be stale.'}
+ finally{busy=false}
+}
+$('pick').onchange=showRun;$('refresh').onclick=update;update();setInterval(update,10000)
+</script></html>

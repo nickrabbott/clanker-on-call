@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Usage: sudo ./install.sh ../homelab.env
+set -euo pipefail
+
+SETTINGS=$(realpath "${1:?usage: sudo ./install.sh ../homelab.env}")
+[[ $EUID -eq 0 ]] || { echo "Run this with sudo" >&2; exit 1; }
+cd "$(dirname "$(realpath "$0")")"
+
+# shellcheck source=/dev/null
+. "$SETTINGS"
+: "${VM_IP:?}" "${NAS_IP:?}" "${HDHOMERUN_IP:?}" "${MCP_PORT:?}" "${XMLTV_MOUNT:?}"
+if [[ "$VM_IP" == *X* ]]; then
+  echo "Set VM_IP in $SETTINGS first" >&2
+  exit 1
+fi
+
+APP=/opt/clanker-on-call-mcp
+CONFIG=/etc/clanker-on-call-mcp
+EXPORT=/opt/hdhomerun-xmltv/run.sh
+
+# Check everything that could stop us before changing the system.
+visudo -cf deploy/clanker-on-call-mcp.sudoers
+[[ -f "$EXPORT" ]] || { echo "$EXPORT not found" >&2; exit 1; }
+apt-get install -y python3-venv curl jq openssl
+
+echo "== Settings and token"
+id clanker-on-call-mcp &>/dev/null ||
+  useradd --system --user-group --no-create-home --shell /usr/sbin/nologin clanker-on-call-mcp
+install -d "$APP" "$CONFIG"
+cat > "$CONFIG/env" <<SETTINGS_END
+MCP_HOST=$VM_IP
+MCP_PORT=$MCP_PORT
+HDHOMERUN_IP=$HDHOMERUN_IP
+XMLTV_MOUNT=$XMLTV_MOUNT
+SETTINGS_END
+if [[ ! -s "$CONFIG/token" ]]; then
+  install -m 640 -g clanker-on-call-mcp /dev/null "$CONFIG/token"
+  openssl rand -hex 32 > "$CONFIG/token"
+fi
+
+echo "== Python packages"
+install -m 644 server.py requirements.txt "$APP/"
+[[ -x "$APP/venv/bin/pip" ]] || python3 -m venv "$APP/venv"
+"$APP/venv/bin/pip" install --quiet -r "$APP/requirements.txt"
+
+echo "== TV guide export"
+[[ -e "$EXPORT.bak" ]] || cp -p "$EXPORT" "$EXPORT.bak"
+install -d /etc/systemd/system/tvguide.service.d
+sed "s#@XMLTV_MOUNT@#$XMLTV_MOUNT#" deploy/tvguide-override.conf \
+  > /etc/systemd/system/tvguide.service.d/override.conf
+install -m 755 deploy/run.sh "$EXPORT"
+
+echo "== MCP server"
+install -m 440 deploy/clanker-on-call-mcp.sudoers /etc/sudoers.d/clanker-on-call-mcp
+install -m 644 deploy/clanker-on-call-mcp.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable clanker-on-call-mcp.service
+systemctl restart clanker-on-call-mcp.service
+
+if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
+  ufw allow from "$NAS_IP" to any port "$MCP_PORT" proto tcp
+fi
+
+echo "Installed. Follow the Verify section of README.md next."

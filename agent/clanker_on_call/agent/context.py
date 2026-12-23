@@ -1,0 +1,24 @@
+import json
+from pathlib import Path
+
+from clanker_on_call.agent.models import Context
+from clanker_on_call.incidents.models import Incident
+from clanker_on_call.tools.registry import Observation
+
+PROMPT = (Path(__file__).parents[1] / "prompts/oncall.md").read_text()
+
+
+def build_context(incident: Incident, observations: tuple[Observation, ...], *,
+                  guidance: str = "", xmltv_available: bool = True) -> Context:
+    instructions = PROMPT
+    if not xmltv_available:
+        instructions += ("\nDirect XMLTV coverage is unavailable. Report production XMLTV "
+                         "coverage as unknown. Export success alone cannot establish coverage.\n")
+    if guidance and incident.source == "manual":
+        instructions += "\nOperator guidance within the read-only policy:\n" + guidance
+    problem = json.dumps({
+        "resource": incident.resource,
+        "summary": incident.summary[:2048],
+        "checks": {r.check: r.status.value for r in incident.evidence},
+    })
+    return Context(instructions, problem, observations)

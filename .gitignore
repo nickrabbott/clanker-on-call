@@ -1,0 +1,29 @@
+homelab.env
+secrets/
+.venv/
+__pycache__/
+.pytest_cache/
+.DS_Store
+
+agent/data/
+
+# Local settings, credentials and runtime artifacts
+.env
+.env.*
+*.env
+!.env.example
+session.json
+*.key
+*.pem
+*.sqlite3*
+*.db
+*.log
+.ruff_cache/
+
+# Personal project notes and local commit previews
+/AGENTS.md
+/CHRISTMAS.md
+/initial-review.bundle
+/initial-review.patch
+
+/ROADMAP.md

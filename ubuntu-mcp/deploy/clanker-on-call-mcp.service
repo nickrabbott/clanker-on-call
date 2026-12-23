@@ -1,0 +1,22 @@
+[Unit]
+Description=Clanker-on-call MCP server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=clanker-on-call-mcp
+Group=clanker-on-call-mcp
+# Lets the server read the export's journal.
+SupplementaryGroups=systemd-journal
+EnvironmentFile=/etc/clanker-on-call-mcp/env
+Environment=MCP_TOKEN_FILE=/etc/clanker-on-call-mcp/token
+ExecStart=/opt/clanker-on-call-mcp/venv/bin/python /opt/clanker-on-call-mcp/server.py
+Restart=on-failure
+RestartSec=5
+# Do not add NoNewPrivileges, or options that imply it: sudo would stop working.
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

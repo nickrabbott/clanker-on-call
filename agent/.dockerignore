@@ -1,0 +1,13 @@
+*
+!pyproject.toml
+!uv.lock
+!clanker_on_call
+**/__pycache__
+**/*.env
+**/.env*
+**/secrets
+**/session.json
+**/*.key
+**/*.pem
+**/*.sqlite3*
+**/*.log

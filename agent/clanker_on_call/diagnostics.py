@@ -1,0 +1,187 @@
+"""Local preflight and operator CLI. Never start polling or a model session."""
+
+import json
+import re
+import sqlite3
+import sys
+import time
+from dataclasses import asdict
+
+from pydantic import PositiveFloat, PositiveInt, TypeAdapter, ValidationError
+
+from clanker_on_call.config import Limits, SettingError, get_setting, tool_factories
+from clanker_on_call.history import History
+from clanker_on_call.incidents.models import Incident
+from clanker_on_call.policies.permissions import GuideReads
+from clanker_on_call.tools.dispatcher import dispatch
+from clanker_on_call.tools.registry import Observation, ToolCall
+from clanker_on_call.tools.sanitize import clean
+
+
+async def _probe(name, factory, arguments, limits):
+    tool = factory()
+    return await dispatch(
+        ToolCall("cli-1", name, arguments),
+        incident=Incident("cli", "tv-guide", "Operator diagnostic"),
+        registry={tool.spec.name: tool}, policy=GuideReads(), limits=limits,
+    )
+
+
+def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, str]:
+    """Render only known, non-sensitive fields. Never print raw service errors or logs."""
+    if observation.error:
+        return False, observation.error
+    data = observation.data
+    if name == "get_export_logs" and isinstance(data, str):
+        return True, f"{len(data.splitlines())} lines withheld"
+    if not isinstance(data, dict):
+        return False, "Unexpected response"
+    status = data.get("status_code")
+    if data.get("error"):
+        if type(status) is int:
+            return False, f"HTTP {status}"
+        if data.get("code") == "mcp_read" and re.fullmatch(
+            r"MCP (HTTP [0-9]{3}|connection failed|timed out|initialization or read failed)", str(data["error"])
+        ):
+            return False, data["error"]
+        return False, {
+            "xmltv_missing": "Check XMLTV_PATH and mount",
+            "xmltv_denied": "Check XMLTV read permissions",
+            "xmltv_invalid": "Check XMLTV format and GUIDE_CHANNELS",
+            "guide_invalid": "Check Jellyfin channel mapping and GUIDE_CHANNELS",
+            "service_timeout_error": "Jellyfin request timed out",
+            "service_connection_error": "Jellyfin connection failed",
+        }.get(data.get("code"), "Service read failed (check connectivity and permissions)")
+    if name == "get_jellyfin_health":
+        return data.get("healthy") is True, f"HTTP {status}" if type(status) is int else "No HTTP status"
+    if name == "get_jellyfin_refresh_status":
+        if not data.get("State"):
+            return False, "Missing task state"
+        last = data.get("LastExecutionResult") or {}
+        if last.get("Status") in ("Failed", "Aborted", "Cancelled"):
+            return False, "Task readable, last refresh unsuccessful"
+        return True, "Authenticated task read"
+    if name == "get_export_status":
+        if not {"active_state", "result", "timer_active", "share_mounted", "exit_code", "last_finished"} <= data.keys():
+            return False, "Incomplete MCP status"
+        problems = []
+        if data["share_mounted"] is not True:
+            problems.append("share unavailable")
+        if data["timer_active"] is not True:
+            problems.append("timer inactive")
+        if data["active_state"] != "activating" and data["result"] != "success":
+            problems.append("last export failed")
+        return not problems, ", ".join(problems) or "MCP status read, timer active, share mounted"
+    channels = data.get("channels", {})
+    if not channels:
+        return False, "No channels returned"
+    minimum = min(item["coverage_hours"] for item in channels.values())
+    return minimum >= hours, f"{len(channels)} channels, shortest {minimum:g}h (target {hours:g}h)"
+
+
+def _storage_check():
+    history = History(get_setting("CLANKER_DATA", "./data"))
+    with history.connect() as db:
+        db.execute("INSERT INTO snapshots(at,checks,fingerprint) VALUES(0,'[]','')")
+        db.rollback()
+
+
+def _model_check():
+    from clanker_on_call.config import model_provider
+    try:
+        if model_provider() == "openai":
+            from clanker_on_call.providers.chatgpt import status
+            get_setting("OPENAI_MODEL")
+            ok, detail = status()
+            return ("OK" if ok else "FAIL"), detail
+    except (SettingError, OSError, ValueError) as error:
+        return "FAIL", str(error) if isinstance(error, SettingError) else "Unreadable session"
+    auto = get_setting("CLANKER_AUTO", "false").lower() == "true"
+    missing = []
+    for key in ("ANTHROPIC_MODEL", "ANTHROPIC_API_KEY"):
+        try:
+            get_setting(key)
+        except SettingError:
+            missing.append(key)
+    if missing:
+        return ("FAIL" if auto else "SKIP"), "Missing or unreadable " + ", ".join(missing)
+    return "OK", "Settings present, inference skipped"
+
+
+async def _doctor(factories, limits):
+    failed = False
+
+    def show(state, label, detail):
+        nonlocal failed
+        failed |= state == "FAIL"
+        print(f"{state:4}  {label:32} {detail}", flush=True)
+
+    print("Clanker preflight · read-only service probes · no model calls")
+    try:
+        _storage_check()
+        show("OK", "SQLite", "Write verified and rolled back")
+    except (SettingError, OSError, sqlite3.Error):
+        show("FAIL", "SQLite", "Check CLANKER_DATA, permissions and available space")
+    state, message = _model_check()
+    show(state, "ChatGPT" if get_setting("MODEL_PROVIDER", "anthropic") == "openai" else "Anthropic", message)
+    for key, default in (("CHECK_INTERVAL", "3600"), ("CLANKER_DAILY_RUNS", "3")):
+        try:
+            TypeAdapter(PositiveInt).validate_python(get_setting(key, default))
+        except (ValueError, SettingError):
+            show("FAIL", key, "Expected a positive integer")
+    try:
+        hours = TypeAdapter(PositiveFloat).validate_python(get_setting("GUIDE_MIN_DAYS", "1")) * 24
+    except (ValueError, SettingError):
+        show("FAIL", "GUIDE_MIN_DAYS", "Expected a positive number")
+        hours = 24
+    for spec, factory in factories.items():
+        start = time.monotonic()
+        try:
+            observation = await _probe(spec.name, factory, {}, limits)
+            ok, detail = _summary(spec.name, observation, hours)
+        except SettingError as error:
+            ok, detail = False, str(error)
+        except (KeyError, ValueError, TypeError, AttributeError):
+            ok, detail = False, "Invalid response or configuration"
+        show("OK" if ok else "FAIL", spec.name, f"{detail} ({(time.monotonic()-start)*1000:.0f} ms)")
+    if not any(spec.name == "get_xmltv_coverage" for spec in factories):
+        show("SKIP", "get_xmltv_coverage", "CLANKER_INCLUDE_XMLTV is off")
+    if not any(spec.name == "get_export_logs" for spec in factories):
+        show("SKIP", "get_export_logs", "CLANKER_INCLUDE_LOGS is off")
+    return int(failed)
+
+
+async def diagnose(args) -> int:
+    try:
+        factories = tool_factories()
+        if args.command == "tools" and args.action == "list":
+            for spec in factories:
+                print(f"{spec.name:32} {spec.description}")
+            return 0
+        limits = Limits.from_env()
+        if args.command == "doctor":
+            return await _doctor(factories, limits)
+
+        factory = next((make for spec, make in factories.items() if spec.name == args.name), None)
+        if factory is None:
+            print("Unknown or disabled tool. See tools list.", file=sys.stderr)
+            return 2
+        arguments = json.loads(args.args)
+        if not isinstance(arguments, dict):
+            raise ValueError
+        observation = await _probe(args.name, factory, arguments, limits)
+        secrets = []
+        for key in ("JELLYFIN_API_KEY", "VM_MCP_TOKEN", "ANTHROPIC_API_KEY"):
+            try:
+                secrets.append(get_setting(key))
+            except SettingError:
+                continue
+        print(json.dumps(clean(asdict(observation), tuple(secrets)), indent=2))
+        return int(observation.error is not None)
+    except SettingError as error:
+        print(error, file=sys.stderr)
+    except ValidationError:
+        print("Invalid CLANKER limit. Expected positive integers.", file=sys.stderr)
+    except ValueError:
+        print("Expected --args to be a JSON object.", file=sys.stderr)
+    return 2

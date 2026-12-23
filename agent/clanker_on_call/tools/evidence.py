@@ -1,0 +1,44 @@
+"""Small dashboard snapshots. Never copy arbitrary response fields or logs."""
+
+import json
+import re
+
+from clanker_on_call.tools.registry import Observation
+from clanker_on_call.tools.sanitize import clean
+
+FIELDS = {
+    "get_jellyfin_health": ("healthy", "status_code", "duration_ms"),
+    "get_export_status": ("active_state", "result", "exit_code", "timer_active",
+                          "timer_enabled", "share_mounted", "last_finished", "next_run"),
+    "get_jellyfin_refresh_status": ("State", "CurrentProgressPercentage"),
+    "get_jellyfin_guide_coverage": ("observed_at",),
+    "get_xmltv_coverage": ("observed_at",),
+}
+
+
+def snapshot(tool: str, observation: Observation, secrets: tuple[str, ...]) -> dict:
+    data = observation.data
+    if tool not in FIELDS or observation.error or observation.truncated or not isinstance(data, dict):
+        return {}
+    fields = {}
+
+    def select(source, keys):
+        if isinstance(source, dict):
+            for key in keys:
+                value = source.get(key)
+                if isinstance(value, (bool, int, float)):
+                    fields[key] = value
+                elif isinstance(value, str) and len(value) <= 64 and re.fullmatch(r"[\w .:+%-]+", value):
+                    fields[key] = value
+
+    select(data, FIELDS[tool])
+    if tool == "get_jellyfin_refresh_status":
+        select(data.get("LastExecutionResult"), ("Status", "StartTimeUtc", "EndTimeUtc"))
+    if tool.endswith("_coverage") and isinstance(data.get("channels"), dict):
+        for channel, row in data["channels"].items():
+            if isinstance(row, dict) and re.fullmatch(r"[0-9.-]{1,12}", str(channel)):
+                hours = row.get("coverage_hours")
+                if type(hours) in (int, float):
+                    fields[f"Channel {channel}"] = f"{hours} h"
+    result = clean(fields, secrets)
+    return result if len(json.dumps(result).encode()) <= 2048 else {}

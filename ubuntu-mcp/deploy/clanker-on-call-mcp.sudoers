@@ -1,0 +1,2 @@
+# The only privileged action available to the MCP server.
+clanker-on-call-mcp ALL=(root) NOPASSWD: /usr/bin/systemctl start --no-block tvguide.service

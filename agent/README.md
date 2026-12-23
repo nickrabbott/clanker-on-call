@@ -1,0 +1,249 @@
+# Clanker on Call v0
+
+## Preflight from your Mac
+
+From `agent/` use the same application and read policy that the agent uses.
+No command in this section starts polling, sends a prompt or runs remediation.
+Use the existing development environment or copy [dev.env.example](dev.env.example)
+to `../secrets/dev.env` if that file does not exist. Use `CLANKER_INCLUDE_XMLTV=false` on a Mac without a live export.
+This skips the file check in polling and doctor, removes the tool from
+investigations and leaves Ubuntu export status and Jellyfin reads available.
+When unset, the flag defaults to true for existing deployments. Set
+`XMLTV_PATH` to the live file when enabled. For Compose without a share,
+disable the flag and leave `XMLTV_DATASET` empty to mount an empty volume.
+
+```bash
+uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call tools list
+uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call doctor
+uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call tools run get_export_status
+uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call tools run get_jellyfin_health
+```
+
+- `doctor` creates the local history database if absent and rolls back a test
+  insert. It checks model settings locally without contacting the provider. It performs each enabled read through the dispatcher. It prints
+  summaries and timings, never raw log lines. Exit 1 means at least one check
+  needs attention. A missing local mount does not block independent probes.
+- `tools list` needs no credentials. Set CLANKER_INCLUDE_LOGS=true in the
+  environment to include the log tool. Keep it off for the initial smoke test.
+- `tools run NAME` prints the JSON observation. Exit 0 means execution succeeded.
+  A diagnostic can successfully report a failure such as HTTP 403. Exit 1 means
+  dispatch failed. Exit 2 indicates invalid CLI input or configuration. Input
+  is an optional `--args '{}'` JSON object. All current tools take no fields.
+  Review output before sharing it, especially journal excerpts.
+- Investigate a failed MCP read from both the Mac and the container. The Ubuntu
+  installer may have allowed the NAS IP only. A failed Mac request alone does
+  not establish that the NAS cannot reach the VM.
+- Repeat `python -m clanker_on_call doctor` in the TrueNAS app shell after
+  deployment. Confirm storage access, service routes and credentials before
+  enabling automatic investigations.
+
+## Manual ChatGPT investigation on your Mac
+
+From `agent/`, run these commands on the machine with your browser.
+Use a ChatGPT account eligible for [plan sharing](https://developers.openai.com/siwc/token-sharing-open-source/sign-in).
+Review the permissions in the browser. The callback listener binds only to 127.0.0.1.
+
+```bash
+uv run --locked python -m clanker_on_call auth login
+uv run --locked python -m clanker_on_call auth status
+uv run --locked python -m clanker_on_call models list
+```
+
+Status checks the local session only. Listing contacts OpenAI without inference.
+Set these values in `../secrets/dev.env`, using a slug from the first column.
+
+```dotenv
+MODEL_PROVIDER=openai
+OPENAI_AUTH_MODE=chatgpt
+OPENAI_MODEL=replace-with-slug
+CLANKER_AUTO=false
+CLANKER_INCLUDE_LOGS=false
+```
+
+```bash
+uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call doctor
+uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call investigate "TV guide pipeline health check" --guidance "Assess Jellyfin coverage and the latest Ubuntu export."
+```
+
+Use `--guidance` only for your own instructions. Put external alert text
+in the positional summary. Guidance cannot grant new tool permissions.
+
+Investigations send the incident and selected diagnostic observations to OpenAI
+and consume [shared plan usage](https://chatgpt.com/settings/usage). The
+[preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
+rejects a request-side output cap. A turn can exceed the configured allowance.
+Clanker checks reported usage before acting on that turn. No API fallback
+or automatic investigations are enabled for this provider.
+
+The private directory `~/.clanker-on-call` stores renewable credentials in a
+plaintext mode-600 file. Keep it outside project and shared storage. If setting
+`CLANKER_AUTH_DIR`, export it consistently for every command. Never share
+callback URLs or session files. Use `uv run --locked python -m clanker_on_call auth logout`
+to revoke the session and remove local tokens. Host and registration IDs remain.
+TrueNAS needs its own host identity. Leave the Compose deployment unchanged.
+
+
+## Deploy on TrueNAS
+
+1. Run the commands below from `agent/`. Compare [deploy.env.example](deploy.env.example)
+   with your existing `../homelab.env`. Keep existing values for your lab.
+   Choose a new image tag. Compose targets linux/amd64. Use a single replica.
+2. Create `AGENT_DIR/data` on local persistent storage writable by
+   `AGENT_UID:AGENT_GID`. Keep the SQLite file off NFS. Mount the directory
+   containing `xmltv.xml` as XMLTV_DATASET, readable by that account.
+3. In `AGENT_DIR/secrets` provide `jellyfin_api_key` and `vm_mcp_token`
+   as separate files readable by the container user. Restrict this directory
+   to Clanker. The VM token is the existing server token. The active client
+   refuses write calls even though this credential can authorize them.
+4. Begin with `CLANKER_AUTO=false`. The dashboard and checks need no model
+   key. The default host binding is 127.0.0.1:8080. For a tunnel in another
+   container, choose an address reachable from that connector and restrict
+   direct access to it. The application has **no login**. Protect the entire
+   origin, including /api/status, with your existing Access policy. Verify
+   that unauthenticated requests cannot reach the origin or bypass the tunnel.
+5. Set AGENT_IMAGE to the [published release](../README.md#builds-and-releases) and render your app configuration.
+
+```bash
+docker compose --env-file ../homelab.env config -q
+docker compose --env-file ../homelab.env config
+```
+
+Use the rendered Compose YAML in the TrueNAS custom app. Remove the
+build section and top-level name. Keep the top-level volumes declaration
+when the service uses the empty_xmltv volume. Preserve command, environment, port mapping,
+volumes and user. The Dockerfile by itself defaults to checks-only polling.
+To run Compose directly on the target host with the same paths and settings,
+use `docker compose --env-file ../homelab.env up -d --no-build`.
+
+### Verify the first round
+
+Open the private dashboard at / and check that three cards populate, plus
+a fourth when XMLTV is enabled.
+Compare their timestamps and guide coverage to Jellyfin. /healthz checks the
+web process only. /api/status returns the latest 24 rounds and 20 runs.
+The UI refreshes every 10 seconds. CHECK_INTERVAL controls polling, in seconds.
+An unavailable VM should produce UNKNOWN. Check routing, the MCP token and
+the VM listener's exact host and port before enabling automated investigations.
+
+### Enable Anthropic investigations in Compose
+
+Provide `AGENT_DIR/secrets/anthropic_api_key` and set ANTHROPIC_MODEL to a
+tool-capable model ID available to your account. Re-render and apply the
+configuration. In the running app's shell, start one **billed** investigation.
+
+```bash
+python -m clanker_on_call investigate "Check the guide pipeline and identify any stale channels"
+```
+
+The dashboard will display the run, tool IDs, elapsed times, usage and cited
+report. The CLI returns a nonzero exit status for an incomplete or skipped run.
+No dashboard request can start an investigation. Setting CLANKER_AUTO=true
+enables automatic investigation on a failing or unknown check. A completed
+run suppresses repeats of the same failing check/status combination until a
+different round occurs. Incomplete runs can retry after an hour. The default
+limit of three starts per rolling 24 hours includes manual and failed runs.
+It limits usage, not dollars. Set an independent provider budget before enabling
+automation. A process interruption can reserve a slot until the deadline plus
+60 seconds expires.
+
+The provider receives the incident summary, check states and requested tool
+evidence including configured channels, timestamps and service details.
+CLANKER_INCLUDE_LOGS=true additionally permits export journal reads. Keep it
+off unless comfortable with sending log excerpts. Redaction is best effort.
+SQLite retains up to 168 rounds and 30 days of investigation summaries, tool
+metadata, reports and selected evidence fields. Set CLANKER_HISTORY_DAYS
+to change the 30-day window (minimum one day). Cleanup runs during polling
+and investigation reservation. Each snapshot is capped at 2 KiB. Journal
+text is excluded. Older runs retain their original metadata only. Reports can contain sensitive information. Raw tool
+payloads and model conversations are not archived. Review recommendations
+yourself. No notification or remediation happens in v0.
+
+## Jellyfin investigation tools
+
+`config.load_tools()` builds three read-only tools sharing one client. The
+runtime adds XMLTV coverage and Ubuntu status, plus optional export logs.
+The dispatcher checks each call against the explicit GuideReads policy.
+
+- `get_jellyfin_health` reports timing, HTTP evidence and nullable health.
+  Scheduled checks preserve UNKNOWN when inconclusive. Unrecognized response
+  bodies are omitted, and only selected response headers can reach the tool.
+- `get_jellyfin_guide_coverage` uses GUIDE_CHANNELS and reports UTC end times
+  and remaining hours. Missing listings have a null end and zero hours.
+- `get_jellyfin_refresh_status` reads scheduled task state, triggers and the
+  last outcome. It omits free-form failure text and never starts a refresh.
+
+Service failures appear as diagnostic data with a code and message. HTTP
+failures also carry the numeric status. Dispatcher failures such as denied
+access and an expired execution budget use the observation's error field.
+
+## Local development
+
+Commit `uv.lock` alongside dependency changes in `pyproject.toml`.
+Docker and CI install from the lock. Keep `.venv/` local.
+
+Run from this directory with Python 3.13 and uv.
+
+```bash
+uv sync --locked
+uv run --locked python -m pytest
+```
+
+The agent suite uses local fixtures and simulated services. It needs no
+homelab credentials or paid inference.
+
+Start with [the contracts](clanker_on_call/tools/registry.py) and
+[the scripted scenario](tests/scenarios/test_stale_guide.py). The scenario
+replays two model turns by hand. It does not exercise a real agent loop.
+
+For local dashboard development use `uv run --env-file ../secrets/dev.env python -m clanker_on_call serve`.
+This reads the actual configured systems and defaults to 127.0.0.1:8080
+with history in ./data. No paid calls occur unless automation is enabled.
+
+## Run existing checks
+
+Only run these commands after configuring the target systems. They read the
+local guide file and contact Jellyfin. The Ubuntu client contacts the configured MCP server.
+
+```bash
+uv run --env-file ../secrets/dev.env python -m clanker_on_call.checks
+uv run --env-file ../secrets/dev.env python -m clanker_on_call
+```
+
+The first command prints details once and exits 1 for any non-OK result.
+The second polls until interrupted. Both commands are read-only.
+
+## Configuration
+
+Use environment variables or a file path in `<NAME>_FILE` for each setting.
+File contents take precedence. Keep both secrets and local settings outside
+version control. The CLI reads settings when a command needs them.
+
+| Variable | Meaning |
+| --- | --- |
+| JELLYFIN_API_HOST, JELLYFIN_API_KEY | Required host and API credential |
+| JELLYFIN_API_PORT, JELLYFIN_API_SCHEME | Default to 8096 and http |
+| VM_MCP_URL, VM_MCP_TOKEN | MCP endpoint including /mcp and bearer token |
+| XMLTV_PATH | Required only when CLANKER_INCLUDE_XMLTV is true |
+| GUIDE_CHANNELS | Comma-separated channel numbers |
+| GUIDE_MIN_DAYS | Minimum coverage, default 1 |
+| CHECK_INTERVAL | Positive whole seconds between polling rounds, default 3600 |
+
+`Limits.from_env()` reads the following per-investigation ceilings.
+
+| Setting | Default |
+| --- | ---: |
+| CLANKER_MAX_TURNS | 8 |
+| CLANKER_MAX_CALLS | 16 |
+| CLANKER_DEADLINE_SECONDS | 120 |
+| CLANKER_TOOL_TIMEOUT_SECONDS | 15 |
+| CLANKER_MAX_RESULT_BYTES | 16384 |
+| CLANKER_MAX_OUTPUT_TOKENS | 2048 per turn |
+
+## Isolated Docker smoke test
+
+From `agent/`, run `sh smoke-docker.sh` with Docker Desktop running.
+It builds a local image for the current architecture and runs two successive
+non-root containers with networking disabled. Unavailable probes are expected.
+The test checks the dashboard, health route and SQLite persistence across
+recreation, then removes the temporary containers and volume. It keeps the
+local image. It uses no homelab settings or credentials and pushes nothing.

@@ -1,0 +1,149 @@
+"""Settings from the environment, and everything they configure."""
+
+import os
+from collections.abc import Callable
+from functools import cache
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, PositiveInt
+
+from clanker_on_call.monitoring.checks.export import ExportCheck
+from clanker_on_call.monitoring.checks.guide import GuideCheck
+from clanker_on_call.monitoring.checks.health import JellyfinProbe
+from clanker_on_call.monitoring.checks.runner import Check
+from clanker_on_call.services.jellyfin import JellyfinClient
+from clanker_on_call.services.vm import UbuntuMcpClient
+from clanker_on_call.services.xmltv import XMLTVFile
+from clanker_on_call.tools.jellyfin import (
+    JellyfinGuideCoverageTool,
+    JellyfinHealthTool,
+    JellyfinRefreshStatusTool,
+)
+from clanker_on_call.tools.registry import Registry, Tool, ToolSpec
+from clanker_on_call.tools.xmltv import ExportLogsTool, XmltvCoverageTool, XmltvStatus
+
+
+class SettingError(RuntimeError):
+    """Configuration failure safe to display without exposing the value."""
+
+
+def get_setting(name: str, default: str | None = None) -> str:
+    """Read NAME from the file at NAME_FILE if set, otherwise from NAME."""
+    if path := os.environ.get(f"{name}_FILE"):
+        try:
+            value = Path(path).read_text().strip()
+        except (OSError, UnicodeError, ValueError):
+            raise SettingError(f"Cannot read {name}_FILE") from None
+    else:
+        value = os.environ.get(name, "").strip()
+    value = value or default
+    if value is None:
+        raise SettingError(f"Must set {name} or {name}_FILE env variable")
+    return value
+
+
+def load_jellyfin() -> JellyfinClient:
+    return JellyfinClient(
+        host=get_setting("JELLYFIN_API_HOST"),
+        port=get_setting("JELLYFIN_API_PORT", "8096"),
+        api_key=get_setting("JELLYFIN_API_KEY"),
+        scheme=get_setting("JELLYFIN_API_SCHEME", "http"),
+    )
+
+
+def load_vm() -> UbuntuMcpClient:
+    return UbuntuMcpClient(get_setting("VM_MCP_URL"), get_setting("VM_MCP_TOKEN"))
+
+
+def load_guide_channels() -> list[str]:
+    channels = [number.strip() for number in get_setting("GUIDE_CHANNELS").split(",")]
+    if not all(channels):
+        raise SettingError("GUIDE_CHANNELS must contain nonempty channel numbers")
+    return channels
+
+
+def include_xmltv() -> bool:
+    value = get_setting("CLANKER_INCLUDE_XMLTV", "true").lower()
+    if value not in {"true", "false"}:
+        raise SettingError("CLANKER_INCLUDE_XMLTV must be true or false")
+    return value == "true"
+
+
+def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
+    """Share clients within a catalog without loading unrelated configuration."""
+    jellyfin = cache(load_jellyfin)
+    vm = cache(load_vm)
+    factories = {
+        JellyfinHealthTool.spec: lambda: JellyfinHealthTool(jellyfin()),
+        JellyfinGuideCoverageTool.spec: lambda: JellyfinGuideCoverageTool(jellyfin(), load_guide_channels()),
+        JellyfinRefreshStatusTool.spec: lambda: JellyfinRefreshStatusTool(jellyfin()),
+        XmltvStatus.spec: lambda: XmltvStatus(vm()),
+    }
+    if include_xmltv():
+        factories[XmltvCoverageTool.spec] = lambda: XmltvCoverageTool(
+            XMLTVFile(get_setting("XMLTV_PATH")), tuple(load_guide_channels())
+        )
+    if get_setting("CLANKER_INCLUDE_LOGS", "false").lower() == "true":
+        factories[ExportLogsTool.spec] = lambda: ExportLogsTool(vm())
+    return factories
+
+
+def load_tools() -> Registry:
+    """Jellyfin-only catalog for callers without the VM or XMLTV file."""
+    return {spec.name: make() for spec, make in tool_factories().items()
+            if spec.name.startswith("get_jellyfin_")}
+
+
+def investigation_tools() -> Registry:
+    return {spec.name: make() for spec, make in tool_factories().items()}
+
+
+def load_checks() -> list[Check]:
+    """Build every check the agent runs. Register new checks here."""
+    jellyfin = load_jellyfin()
+    channels = load_guide_channels()
+    min_days = float(get_setting("GUIDE_MIN_DAYS", "1"))
+
+    checks = [
+        JellyfinProbe(jellyfin),
+        ExportCheck("export", load_vm()),
+    ]
+    if include_xmltv():
+        xmltv = XMLTVFile(get_setting("XMLTV_PATH"))
+        checks.append(GuideCheck("xmltv-file", xmltv, channels, min_days))
+    checks.append(GuideCheck("jellyfin-guide", jellyfin, channels, min_days))
+    return checks
+
+
+class Limits(BaseModel):
+    """Per-investigation ceilings. The loop and dispatcher enforce them."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    max_turns: PositiveInt = 8
+    max_calls: PositiveInt = 16
+    deadline_seconds: PositiveInt = 120
+    tool_timeout_seconds: PositiveInt = 15
+    max_result_bytes: PositiveInt = 16384
+    max_output_tokens: PositiveInt = 2048
+
+    @classmethod
+    def from_env(cls) -> "Limits":
+        """Override defaults with CLANKER_MAX_TURNS, etc., including *_FILE."""
+        values = {}
+        for field in cls.model_fields:
+            key = f"CLANKER_{field.upper()}"
+            if key in os.environ or f"{key}_FILE" in os.environ:
+                values[field] = get_setting(key)
+        return cls.model_validate(values)
+
+
+def model_provider() -> str:
+    provider = get_setting("MODEL_PROVIDER", "anthropic")
+    if provider == "openai":
+        if get_setting("OPENAI_AUTH_MODE", "chatgpt") != "chatgpt":
+            raise SettingError("Only OPENAI_AUTH_MODE=chatgpt is supported")
+        if get_setting("CLANKER_AUTO", "false").lower() == "true":
+            raise SettingError("ChatGPT investigations require CLANKER_AUTO=false")
+    elif provider != "anthropic":
+        raise SettingError("Choose MODEL_PROVIDER=anthropic or openai")
+    return provider

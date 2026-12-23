@@ -1,0 +1,136 @@
+# Architecture
+
+Clanker has two owners of control flow. The application owns the lifetime
+of an incident. A single, short-lived model session helps investigate it.
+The application must remain able to escalate even when inference fails.
+
+## Running today
+
+Compose runs one ASGI app with an independent polling task. Each complete
+round is written to SQLite. Optional automatic investigations use a fingerprint
+of failing and unknown checks. A manual CLI shares the same admission limit
+and history. Each accepted investigation creates one fresh provider session.
+Anthropic remains the default. The manual ChatGPT adapter replays Responses
+items and correlated tool outputs in memory. Both providers pass proposed
+actions to the same policy and dispatcher. OAuth credentials live separately
+from SQLite and never enter the model context. The ChatGPT preview only
+allows checking output usage after each turn, before dispatch.
+Only the server process exposes a dashboard, with GET-only routes. The bare
+Python module still supports the original checks-only mode. Escalation,
+external alerts and remediation in the diagram are future work.
+
+The standalone `doctor` and `tools run` commands share the same tool factories,
+GuideReads policy, argument validation, dispatch and limits. They never create
+a model session. Lazy client construction lets one integration run independently
+when another lacks configuration. Only doctor tests history storage.
+
+## Intended flow
+
+```mermaid
+flowchart TD
+    A[Manual submission, check or future webhook] --> B[Incident manager]
+    B --> C[Open or update incident]
+    C --> D[Bounded investigation]
+    D --> E[Build context]
+    E --> F[Model session]
+    F -->|Requested reads| G[Dispatcher]
+    G --> H{Valid and authorized?}
+    H -->|Yes| I[Tool and service client]
+    H -->|No| J[Sanitized observation]
+    I --> J
+    J --> D
+    F -->|Report or early stop| K[Outcome]
+    D -->|Deadline or budget| K
+    K --> L[Application records evidence and escalates as needed]
+    L --> M[Independent recovery check]
+    M -->|Healthy| N[Close incident]
+    M -->|Unresolved| B
+```
+
+The last edge represents a later monitoring event subject to retry limits.
+It must never create an unbounded immediate reinvestigation loop.
+
+## Component map
+
+Paths below are relative to `agent/clanker_on_call/`.
+
+| Component | Responsibility and status |
+| --- | --- |
+| `__main__.py`, `config.py` | Current polling entry point, environment settings, check wiring and validated limits |
+| `monitoring/checks/` | Existing synchronous Check protocol, runner, health, export and guide checks |
+| `services/` | Jellyfin HTTP and XMLTV readers, Ubuntu MCP reads. Keep protocol details here. |
+| `incidents/models.py` | Stable incident identity, timestamps, initial check evidence and application-owned state |
+| `agent/models.py` | Model session protocol, context, turn, report and investigation outcome contracts |
+| `agent/context.py`, `prompts/oncall.md` | Bounded incident context and trusted instructions |
+| `agent/loop.py` | Read-only investigation. Owns cumulative budgets and model/tool iteration. |
+| `providers/chatgpt.py`, `providers/openai.py` | Local ChatGPT plan sign-in, session renewal and manual Responses API investigations |
+| `providers/anthropic.py` | Session adapter for SDK-specific messages, tool schemas, stop reasons and token accounting |
+| `tools/registry.py` | Tool protocol, schemas, read registry type, calls and observations |
+| `tools/dispatcher.py` | The single execution boundary for model-requested operations. |
+| `policies/permissions.py` | Explicit guide reads and deny-all policy. |
+| `runtime.py`, `history.py` | Monitoring scheduler, admission limit and SQLite history |
+| `web.py`, `dashboard.html` | Read-only dashboard and status endpoint |
+
+
+## One investigation
+
+1. Start with one Incident and create a fresh Model session. Share service
+   clients where practical. Never reuse conversation history across incidents.
+2. Supply trusted instructions separately from incident evidence. Include
+   only authorized read specs in the tool catalog. Each adapter appends a new result once to
+   its in-memory history and resends the relevant history on later turns.
+3. A Turn contains either a batch of ToolCalls or a terminal Outcome.
+   Account for all calls in a batch and all model usage, including retries.
+   Bound wall time with a monotonic deadline. A per-call timeout cannot extend
+   the incident deadline. Blocking clients also need native I/O timeouts.
+4. For each request, look up the explicit registry entry, validate against
+   its Arguments model and check the tool name against GuideReads.
+   Configured clients determine the target services. Reject missing
+   grants, malformed arguments and unknown tools. Never expose generic MCP
+   dispatch, arbitrary shell, unrestricted queries or arbitrary destinations.
+5. Convert reads and failures into bounded Observations. Keep IDs unique
+   within the investigation. Redact credentials and raw exceptions before
+   logging or sending data to the model. Treat every external string as
+   untrusted, including old reports and check summaries.
+6. Record incident ID, turn, tool name, call ID, dispatch errors, timing,
+   sanitized outcome, usage and stop reason. Preserve evidence references
+   without recording secrets or private model reasoning.
+7. Validate report references against actual observations. A completed
+   report can recommend action. Only the application can authorize actions,
+   send notifications or close an incident after fresh recovery evidence.
+
+## Reference incident
+
+Manual CLI guidance is passed separately from untrusted incident text.
+Only the operator supplies it. It grants no capabilities. With
+`CLANKER_INCLUDE_XMLTV=false`, the file check and tool are absent and
+the prompt identifies production file coverage as unknown. Ubuntu job
+status remains observable independently.
+
+If Jellyfin has four hours of listings, compare the same channels in XMLTV.
+A healthy XMLTV file and short Jellyfin guide suggest investigating the
+refresh task. If both are short, inspect the export status, mount, timer
+and bounded logs. A missing mount is evidence against retrying the export.
+An unreachable VM leaves its status unknown. Avoid converting that uncertainty
+into a definitive diagnosis.
+
+## Deployment and trust
+
+Keep one Python application and the existing Ubuntu MCP service. MCP is a
+transport behind a named service adapter. The server's current shared bearer
+token also permits writes over plain HTTP. Validate network isolation and
+credential scope before unattended use. Running on TrueNAS shares its failure
+domain, so complete NAS loss needs independent monitoring.
+
+Defer queues, historical retrieval, webhook servers and remediation executors
+until a milestone needs them. SQLite under /data stores checks and reports.
+Store verified facts separately from model hypotheses and approved runbooks.
+
+## Investigation timeline
+
+Each turn and completed tool call updates the SQLite event list. The first
+turn records the model. Duration is estimated from reservation to final turn.
+The dashboard groups reads by turn and matches report evidence IDs to calls.
+Only fields selected by `tools/evidence.py` enter evidence snapshots. The
+2 KiB limit applies per call. Journal text and full responses are excluded.
+Snapshots expire with the run according to CLANKER_HISTORY_DAYS (default 30).
