@@ -1,10 +1,10 @@
 # Clanker on Call
 
-Clanker on Call is a self-hosted incident response agent for a personal homelab.
+Clanker on Call is a self-hosted incident response agent for my homelab.
 
-The project explores how to build an agent from first principles while
-solving a practical problem. When a service breaks, a glance at the dashboard
-on a phone should show what Clanker checked and whether someone needs to step in.
+The project explores agent architecture from first principles. When a service
+breaks, the dashboard shows what Clanker checked, what it found and whether
+someone needs to step in.
 
 ## The TV guide
 
