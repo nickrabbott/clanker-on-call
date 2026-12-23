@@ -1,4 +1,4 @@
-# Clanker on Call v0
+# Clanker on Call agent
 
 ## Preflight from your Mac
 
@@ -91,7 +91,7 @@ callback URLs or session files. Use `uv run --locked python -m clanker_on_call a
 to revoke the session and remove local tokens. Host and registration IDs remain.
 ### Provision a separate TrueNAS session
 
-Use the updated CLI on your Mac with the existing First Watch container.
+Use the CLI on your Mac with the running Clanker container.
 The container needs a persistent writable directory mounted at `/auth`,
 owned by its runtime user with mode 700. Set `CLANKER_AUTH_DIR=/auth`,
 `MODEL_PROVIDER=openai`, `OPENAI_AUTH_MODE=chatgpt`, `OPENAI_MODEL` to a
@@ -131,7 +131,7 @@ Keep the auth directory private and out of shared storage and Git.
    direct access to it. The application has **no login**. Protect the entire
    origin, including /api/status, with your existing Access policy. Verify
    that unauthenticated requests cannot reach the origin or bypass the tunnel.
-5. Set AGENT_IMAGE to the [published release](../README.md#builds-and-releases) and render your app configuration.
+5. Set AGENT_IMAGE to the [published image](../RELEASING.md) and render your app configuration.
 
 ```bash
 docker compose --env-file ../homelab.env config -q
@@ -190,8 +190,7 @@ yourself. Remediation is disabled.
 
 ## Test Slack delivery
 
-The local development CLI supports an explicit delivery test. The published
-v0.1.0 image predates this command. No changes to TrueNAS are required.
+The local CLI can test delivery without changing TrueNAS.
 
 1. Create a Slack app in your personal workspace and enable
    [incoming webhooks](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/).
@@ -212,9 +211,8 @@ can occur after delivery, so check the channel before retrying.
 
 ## Incident alerts
 
-Starting in v0.2.0, `serve` tracks incidents even with alerts off.
+`serve` tracks incidents even with alerts off.
 After testing Slack, configure the server environment and restart it.
-The released v0.1.0 image does not include this feature.
 
 ```dotenv
 CLANKER_SLACK_ALERTS=true
