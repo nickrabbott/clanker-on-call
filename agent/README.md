@@ -80,7 +80,28 @@ plaintext mode-600 file. Keep it outside project and shared storage. If setting
 `CLANKER_AUTH_DIR`, export it consistently for every command. Never share
 callback URLs or session files. Use `uv run --locked python -m clanker_on_call auth logout`
 to revoke the session and remove local tokens. Host and registration IDs remain.
-TrueNAS needs its own host identity. Leave the Compose deployment unchanged.
+### Provision a separate TrueNAS session
+
+Use the updated CLI on your Mac with the existing First Watch container.
+The container needs a persistent writable directory mounted at `/auth`,
+owned by its runtime user with mode 700. Set `CLANKER_AUTH_DIR=/auth`,
+`MODEL_PROVIDER=openai`, `OPENAI_AUTH_MODE=chatgpt`, `OPENAI_MODEL` to a
+model slug and `CLANKER_AUTO=false`. Verify the SSH host key independently
+before connecting. Use an account with Docker access on a trusted NAS.
+
+```bash
+uv run --locked python -m clanker_on_call auth provision --host user@nas
+```
+
+The command connects twice via SSH. It selects the single running Compose
+service named `clanker-on-call`, persists a host identity and opens the Mac
+browser for sign-in. Credentials stay in memory on the Mac and pass through
+SSH stdin to the container, which owns refreshes. The final check requests
+the model catalog without inference. An existing session blocks installation.
+If interrupted, check `python -m clanker_on_call auth status` inside the
+container before retrying. Use `models list` there to retry verification.
+Only run `auth logout` there if deliberately revoking the NAS session.
+Keep the auth directory private and out of shared storage and Git.
 
 
 ## Deploy on TrueNAS

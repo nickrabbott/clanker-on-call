@@ -136,25 +136,30 @@ def exchange(client, record, **grant):
     return tokens.get("id_token")
 
 
+def sign_in(record: dict, client: httpx.Client) -> None:
+    """Authenticate in memory. The caller controls where to persist the session."""
+    verifier, nonce = secrets.token_urlsafe(48), secrets.token_urlsafe()
+    issued, code, redirect = authorize(record, verifier, nonce)
+    record["client_id"] = issued
+    token = exchange(client, record, grant_type="authorization_code", code=code,
+                     code_verifier=verifier, redirect_uri=redirect)
+    keys = client.get(ISSUER + "/.well-known/jwks.json").raise_for_status().json()
+    kid = jwt.get_unverified_header(token)["kid"]
+    key = jwt.PyJWKSet.from_dict(keys)[kid].key
+    claims = jwt.decode(token, key, algorithms=["RS256"], issuer=ISSUER, audience=issued,
+                        options={"require": ["exp", "sub", "nonce", "iat"]})
+    if (claims["nonce"] != nonce or claims.get("azp", issued) != issued
+            or claims["sub"] != record.get("sub", claims["sub"])):
+        raise AuthError("Identity mismatch. Sign out before changing accounts.")
+    record["sub"] = claims["sub"]
+
+
 def login():
     with session() as (record, client):
         if not record:
             record["host"] = "urn:uuid:" + str(uuid.uuid4())
             save(record)
-        verifier, nonce = secrets.token_urlsafe(48), secrets.token_urlsafe()
-        issued, code, redirect = authorize(record, verifier, nonce)
-        record["client_id"] = issued
-        token = exchange(client, record, grant_type="authorization_code", code=code,
-                         code_verifier=verifier, redirect_uri=redirect)
-        keys = client.get(ISSUER + "/.well-known/jwks.json").raise_for_status().json()
-        kid = jwt.get_unverified_header(token)["kid"]
-        key = jwt.PyJWKSet.from_dict(keys)[kid].key
-        claims = jwt.decode(token, key, algorithms=["RS256"], issuer=ISSUER, audience=issued,
-                            options={"require": ["exp", "sub", "nonce", "iat"]})
-        if (claims["nonce"] != nonce or claims.get("azp", issued) != issued
-                or claims["sub"] != record.get("sub", claims["sub"])):
-            raise AuthError("Identity mismatch. Sign out before changing accounts.")
-        record["sub"] = claims["sub"]
+        sign_in(record, client)
         save(record)
     print("Signed in.", USAGE)
 

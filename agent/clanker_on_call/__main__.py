@@ -41,10 +41,17 @@ def cli(argv=None):
     run.add_argument("name")
     run.add_argument("--args", default="{}", metavar="JSON", help="Tool input object")
     auth = commands.add_parser("auth", help="Manage local ChatGPT sign-in")
-    auth.add_argument("action", choices=["login", "status", "logout"])
+    auth_actions = auth.add_subparsers(dest="action", required=True)
+    for action in ("login", "status", "logout"):
+        auth_actions.add_parser(action)
+    provision = auth_actions.add_parser("provision", help="Sign in for a trusted remote Clanker container")
+    provision.add_argument("--host", required=True, help="SSH destination, e.g. user@nas")
     models = commands.add_parser("models", help="Discover ChatGPT plan models")
     models.add_argument("action", choices=["list"])
     args = parser.parse_args(argv)
+    if args.command == "auth" and args.action == "provision":
+        from clanker_on_call.providers.provision import provision as provision_session
+        return provision_session(args.host)
     if args.command in {"auth", "models"}:
         from clanker_on_call.providers.chatgpt import command
         return command(args.action)

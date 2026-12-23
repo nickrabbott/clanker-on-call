@@ -63,6 +63,7 @@ Paths below are relative to `agent/clanker_on_call/`.
 | `agent/models.py` | Model session protocol, context, turn, report and investigation outcome contracts |
 | `agent/context.py`, `prompts/oncall.md` | Bounded incident context and trusted instructions |
 | `agent/loop.py` | Read-only investigation. Owns cumulative budgets and model/tool iteration. |
+| `providers/provision.py` | Operator-only SSH provisioning for a separate NAS session. Never registered as an agent tool. |
 | `providers/chatgpt.py`, `providers/openai.py` | Local ChatGPT plan sign-in, session renewal and manual Responses API investigations |
 | `providers/anthropic.py` | Session adapter for SDK-specific messages, tool schemas, stop reasons and token accounting |
 | `tools/registry.py` | Tool protocol, schemas, read registry type, calls and observations |
