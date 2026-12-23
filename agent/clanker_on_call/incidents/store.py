@@ -19,6 +19,12 @@ CREATE TABLE IF NOT EXISTS check_incidents (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_active_incident
     ON check_incidents(name) WHERE resolved IS NULL;
+CREATE INDEX IF NOT EXISTS incident_resolution ON check_incidents(resolved);
+CREATE TABLE IF NOT EXISTS incident_events (
+    id INTEGER PRIMARY KEY, incident TEXT NOT NULL REFERENCES check_incidents(id) ON DELETE CASCADE,
+    at REAL NOT NULL, event TEXT NOT NULL, detail TEXT NOT NULL, priority TEXT
+);
+CREATE INDEX IF NOT EXISTS incident_timeline ON incident_events(incident,id);
 """
 codec = TypeAdapter(CheckIncident)
 
@@ -57,3 +63,13 @@ def observe(db, sample: dict, policy: IncidentPolicy, now: float, notify: bool):
             pending=excluded.pending, attempts=excluded.attempts
     """, (str(current.id), name, codec.dump_json(current), now if resolved else None,
           pending, attempts))
+    if not previous or previous.state != current.state or previous.last_status != current.last_status:
+        detail = "Check unavailable" if result.status == Status.UNKNOWN else sample.get("detail", "")[:512]
+        db.execute("""INSERT INTO incident_events(incident,at,event,detail,priority)
+                      VALUES(?,?,?,?,?)""", (str(current.id), now,
+                      f"{current.state.value} · {result.status.value}", detail, policy.priority.value))
+
+
+def incident_summary(row):
+    record = codec.validate_json(row["payload"])
+    return codec.dump_python(record, mode="json")

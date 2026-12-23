@@ -17,6 +17,21 @@ def drain(history, provider):
     asyncio.run(deliver_pending(history, provider, {"export"}))
 
 
+def test_guide_notices_preserve_transition_measurements(tmp_path):
+    history = History(tmp_path)
+    provider = AsyncMock()
+    for hours in (18, 17, 30, 31):
+        check = {"name": "jellyfin-guide", "status": "failing" if hours < 24 else "ok",
+                 "detail": f"{hours} h minimum · 24 h target · 3 channels"}
+        history.record([check], "", policies={check["name"]: resolve_policy("high")}, notify=True)
+        asyncio.run(deliver_pending(history, provider, {check["name"]}))
+    opened, resolved = [call.args[0] for call in provider.send.await_args_list]
+    assert "High priority" in opened.body and "17 h minimum" in opened.body
+    assert "Compare XMLTV" in opened.body
+    assert "17 h minimum" in resolved.body and "31 h minimum" in resolved.body
+    assert "2 consecutive healthy checks" in resolved.body
+
+
 def test_persistent_open_and_recovery(tmp_path):
     provider = AsyncMock()
     history = History(tmp_path)

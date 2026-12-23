@@ -9,7 +9,7 @@ from dataclasses import asdict
 
 from pydantic import PositiveFloat, PositiveInt, TypeAdapter, ValidationError
 
-from clanker_on_call.config import Limits, SettingError, get_setting, tool_factories
+from clanker_on_call.config import DEFAULT_DAILY_RUNS, Limits, SettingError, get_setting, tool_factories
 from clanker_on_call.history import History
 from clanker_on_call.incidents.models import Incident
 from clanker_on_call.policies.permissions import GuideReads
@@ -127,7 +127,7 @@ async def _doctor(factories, limits):
         show("FAIL", "SQLite", "Check CLANKER_DATA, permissions and available space")
     state, message = _model_check()
     show(state, "ChatGPT" if get_setting("MODEL_PROVIDER", "anthropic") == "openai" else "Anthropic", message)
-    for key, default in (("CHECK_INTERVAL", "3600"), ("CLANKER_DAILY_RUNS", "3")):
+    for key, default in (("CHECK_INTERVAL", "3600"), ("CLANKER_DAILY_RUNS", DEFAULT_DAILY_RUNS)):
         try:
             TypeAdapter(PositiveInt).validate_python(get_setting(key, default))
         except (ValueError, SettingError):

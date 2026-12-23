@@ -15,6 +15,25 @@ from clanker_on_call.notifications.slack import SlackWebhook
 URL = "https://hooks.slack.com/services/" + "test/channel/private-token"
 
 
+def test_report_notice_is_bounded_and_keeps_conditions_intact():
+    from clanker_on_call.notifications.messages import investigation_notice
+
+    report = {
+        "summary": "Guide behind (call_1234). https://private.invalid/path token=private",
+        "recommendation": "Wait for the next refresh.",
+        "hypothesis": "Import delayed.",
+    }
+    body = investigation_notice("12345678", None, report, "").body
+    assert "Findings\nGuide behind." in body
+    assert "Recommended action\nWait for the next refresh." in body
+    assert "Assessment\nImport delayed." in body
+    assert "private" not in body and "call_1234" not in body
+    report.update(summary="long " * 500, recommendation="Restart " * 100, hypothesis="long " * 500)
+    body = investigation_notice("12345678", None, report, "").body
+    assert len(body) < 600 and "Assessment" not in body
+    assert "Restart" not in body and "full recommendation" in body
+
+
 def test_provider_is_replaceable():
     messages = []
 

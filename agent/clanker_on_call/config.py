@@ -1,6 +1,7 @@
 """Settings from the environment, and everything they configure."""
 
 import os
+import re
 from collections.abc import Callable
 from functools import cache
 from ipaddress import IPv4Address
@@ -26,6 +27,9 @@ from clanker_on_call.tools.registry import Registry, Tool, ToolSpec
 from clanker_on_call.tools.xmltv import ExportLogsTool, XmltvCoverageTool, XmltvStatus
 
 
+DEFAULT_DAILY_RUNS = "20"
+
+
 class SettingError(RuntimeError):
     """Configuration failure safe to display without exposing the value."""
 
@@ -43,6 +47,18 @@ def get_setting(name: str, default: str | None = None) -> str:
     if value is None:
         raise SettingError(f"Must set {name} or {name}_FILE env variable")
     return value
+
+
+def dashboard_url() -> str:
+    """Accept a bare HTTPS origin only. Never construct links from request headers."""
+    value = get_setting("CLANKER_DASHBOARD_URL", "")
+    if not value:
+        return ""
+    label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    match = re.fullmatch(rf"https://{label}(?:\.{label})*(?::([0-9]{{1,5}}))?/?", value, re.I | re.ASCII)
+    if not match or not 1 <= int(match[1] or 443) <= 65535 or len(value) > 268:
+        raise SettingError("CLANKER_DASHBOARD_URL must be an HTTPS origin without a path")
+    return value.rstrip("/")
 
 
 def load_jellyfin() -> JellyfinClient:

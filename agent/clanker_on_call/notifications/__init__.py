@@ -8,6 +8,8 @@ from typing import Protocol
 class Notification:
     title: str
     body: str
+    url: str | None = None
+    link_label: str = "View incident"
 
 
 class DeliveryError(Exception):

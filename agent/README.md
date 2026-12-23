@@ -148,9 +148,10 @@ use `docker compose --env-file ../homelab.env up -d --no-build`.
 ### Verify the first round
 
 Open the private dashboard at / and check that three cards populate, plus
-a fourth when XMLTV is enabled.
+one each for XMLTV and HDHomeRun when enabled.
 Compare their timestamps and guide coverage to Jellyfin. /healthz checks the
-web process only. /api/status returns the latest 24 rounds and 20 runs.
+web process only. /api/status returns the latest 24 rounds, 20 runs,
+active incidents and the last 20 resolved incidents.
 The UI refreshes every 10 seconds. CHECK_INTERVAL controls polling, in seconds.
 An unavailable VM should produce UNKNOWN. Check routing, the MCP token and
 the VM listener's exact host and port before enabling automated investigations.
@@ -167,11 +168,12 @@ python -m clanker_on_call investigate "Check the guide pipeline and identify any
 
 The dashboard will display the run, tool IDs, elapsed times, usage and cited
 report. The CLI returns a nonzero exit status for an incomplete or skipped run.
-No dashboard request can start an investigation. Setting CLANKER_AUTO=true
+Viewing the dashboard never starts an investigation. Setting CLANKER_AUTO=true
 enables automatic investigation on a failing or unknown check. A completed
 run suppresses repeats of the same failing check/status combination until a
 different round occurs. Incomplete runs can retry after an hour. The default
-limit of three starts per rolling 24 hours includes manual and failed runs.
+limit of 20 starts per rolling 24 hours includes manual and failed runs.
+Set `CLANKER_DAILY_RUNS` to override it for the whole instance.
 It limits usage, not dollars. Set an independent provider budget before enabling
 automation. A process interruption can reserve a slot until the deadline plus
 60 seconds expires.
@@ -180,8 +182,9 @@ The provider receives the incident summary, check states and requested tool
 evidence including configured channels, timestamps and service details.
 CLANKER_INCLUDE_LOGS=true additionally permits export journal reads. Keep it
 off unless comfortable with sending log excerpts. Redaction is best effort.
-SQLite retains up to 168 rounds and 30 days of investigation summaries, tool
-metadata, reports and selected evidence fields. Set CLANKER_HISTORY_DAYS
+SQLite retains 30 days of polling rounds, resolved incidents, investigation
+summaries, tool metadata, reports and selected evidence fields. Active
+incidents keep their transition history until resolution. Set CLANKER_HISTORY_DAYS
 to change the 30-day window (minimum one day). Cleanup runs during polling
 and investigation reservation. Each snapshot is capped at 2 KiB. Journal
 text is excluded. Older runs retain their original metadata only. Reports can contain sensitive information. Raw tool
@@ -232,12 +235,70 @@ require 4, 3 and 2 consecutive failures respectively, or 6, 4 and 3 unknowns.
 See the [mixed thresholds](../ARCHITECTURE.md#check-lifecycle). At the default
 hourly interval even a high priority failure takes two samples to open.
 
-Slack gets the check name, event, short incident ID, UTC time and a fixed
-reason. No model call, raw check output or logs are needed. Two consecutive
+Slack gets the check name, priority when recorded, short incident ID,
+UTC time, reason and selected measurements. Opening alerts suggest a
+diagnostic step. Recovery notices include elapsed time and available
+before-and-after measurements. No model call is required. Two consecutive
 healthy samples confirm recovery. An unconfirmed delivery is retried on
 later rounds up to three total attempts. Check server logs for failures.
 Timeouts or restarts can produce duplicate messages. Alert thresholds do
 not change the separate automatic investigation setting.
+
+### Incident pages and Slack links
+
+Set `CLANKER_DASHBOARD_URL` to the external HTTPS origin, for example
+`https://incidents.example.org`. Omit paths, credentials and query strings.
+Leave it blank to send plain alerts. Opening and recovery messages link to
+the same `/incidents/<uuid>` page. The test notification has no incident link.
+
+Forward the entire hostname to the dashboard with paths preserved. Protect
+both `/incidents/*` and `/api/*` with the same access policy as the root.
+Check that signing in from a private browser window returns to the requested
+incident. A page view only reads SQLite. It cannot trigger a model run.
+
+The timeline records check transitions and delivery outcomes from upgrade
+onward. Provider acceptance does not confirm a phone notification. After
+retention expires the link returns 404.
+
+With Slack alerts enabled, a completed investigation also sends one report
+notice after SQLite saves the result. The notice includes the short run ID,
+the incident ID when linked and a **View investigation** link when the
+dashboard origin is configured. The notice includes bounded findings,
+recommended action and assessment when present. Long recommendations
+stay on the dashboard to preserve their conditions. Restrict channel access
+because report excerpts can contain operational details. A report
+notice has one delivery attempt and does not resolve an incident. Skipped,
+failed or inconclusive runs send no completion notice. Use `--no-notify`
+on `serve` for dashboard testing or on `investigate` for an individual CLI run.
+
+### Launch a manual investigation
+
+Open an incident and select **Investigate**. Review the opening evidence,
+optionally add trusted operator guidance and confirm. The report opens at
+`/investigations/<uuid>` and refreshes while the agent runs. The incident
+lists all linked runs, including failures. A report links back to its
+incident. Pending observations are excluded until the incident opens.
+The CLI also accepts `investigate "Check the guide" --incident-id <uuid>`.
+Earlier investigations without an explicit link remain independent.
+
+Local launches require the default loopback listener. Anyone with access
+to that listener can start a run. For TrueNAS, configure these values in
+the private app settings to reuse the existing Cloudflare Access login.
+
+```yaml
+CLANKER_DASHBOARD_URL: "https://incidents.example.org"
+CLANKER_ACCESS_TEAM: "your-team"
+CLANKER_ACCESS_AUD: "application-audience-tag"
+```
+
+Use the team name before `.cloudflareaccess.com` and the dashboard Access
+application's Audience (AUD) tag. Both are identifiers. Clanker fetches
+public signing keys over HTTPS and verifies the Access assertion on each
+launch. Everyone allowed by that application can launch investigations.
+Without the Access settings, non-loopback listeners only serve read operations.
+Continue to restrict direct origin access, since reads still rely on ingress.
+Keep `CLANKER_AUTO=false` for manual-only operation. Launches consume
+model quota and share the CLI daily limit even if provider setup fails.
 
 ## Jellyfin investigation tools
 
@@ -276,9 +337,16 @@ Start with [the contracts](clanker_on_call/tools/registry.py) and
 [the scripted scenario](tests/scenarios/test_stale_guide.py). The scenario
 replays two model turns by hand. It does not exercise a real agent loop.
 
-For local dashboard development use `uv run --env-file ../secrets/dev.env python -m clanker_on_call serve`.
-This reads the actual configured systems and defaults to 127.0.0.1:8080
-with history in ./data. No paid calls occur unless automation is enabled.
+For local dashboard development use a separate local database and disable
+Slack delivery even if the development environment enables it.
+
+```bash
+CLANKER_AUTO=false uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call serve --no-notify
+```
+
+This reads the configured systems and defaults to 127.0.0.1:8080 with
+history in ./data. Keep this database separate from production. As with
+disabled alerts, polling clears pending deliveries in the local database.
 
 ## Run existing checks
 

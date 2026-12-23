@@ -1,21 +1,15 @@
 """Drain incident alerts once per polling round from a single server process."""
 
 import logging
+import time
 
 from clanker_on_call.history import History
-from clanker_on_call.incidents.models import OpeningReason
 from clanker_on_call.incidents.store import codec
-from clanker_on_call.notifications import DeliveryError, Notification, NotificationProvider
+from clanker_on_call.notifications import DeliveryError, NotificationProvider
+from clanker_on_call.notifications.messages import incident_notice
 
 
-REASONS = {
-    OpeningReason.FAILURE: "Repeated failed checks.",
-    OpeningReason.UNKNOWN: "Repeated inconclusive checks. Service health is unknown.",
-    OpeningReason.NO_HEALTHY_SAMPLE: "No healthy sample across repeated checks.",
-}
-
-
-async def deliver_pending(history: History, provider: NotificationProvider, names: set[str]):
+async def deliver_pending(history: History, provider: NotificationProvider, names: set[str], origin: str = ""):
     """Reserve attempts before network I/O. Never hold SQLite locks across an await."""
     with history.connect() as db:
         rows = db.execute("""
@@ -35,22 +29,23 @@ async def deliver_pending(history: History, provider: NotificationProvider, name
             """, (*key, row["attempts"]))
             if not claimed.rowcount:
                 continue
-        if event == "open":
-            detail = REASONS[incident.opening_reason] + " Check the Clanker dashboard."
-            when = incident.opened_at
-        else:
-            detail = "Recovery confirmed by healthy checks."
-            when = incident.resolved_at
-        message = Notification(
-            title=f"Clanker · {incident.check} · {event.upper()}",
-            body=f"{detail}\n{when.isoformat()} · Incident {str(incident.id)[:8]}",
-        )
+            opening = db.execute("""SELECT priority,detail FROM incident_events
+                WHERE incident=? AND event LIKE 'open · %' ORDER BY id LIMIT 1""", (row["id"],)).fetchone()
+            recovery = db.execute("""SELECT detail FROM incident_events
+                WHERE incident=? AND event='resolved · ok'""", (row["id"],)).fetchone()
+        message = incident_notice(incident, event, opening, recovery, origin)
+        accepted = False
         try:
             await provider.send(message)
+            accepted = True
         except DeliveryError:
             logging.warning("Incident %s %s delivery unconfirmed (attempt %d/3)",
                             incident.id, event, row["attempts"] + 1)
-            continue
         with history.connect() as db:
-            db.execute("UPDATE check_incidents SET pending=NULL WHERE id=? AND pending=?", key)
-        logging.info("Incident %s %s notification accepted", incident.id, event)
+            outcome = "accepted" if accepted else "unconfirmed"
+            db.execute("""INSERT INTO incident_events(incident,at,event,detail) VALUES(?,?,?,?)""",
+                       (row["id"], time.time(), f"{event} notification · {outcome}",
+                        f"Attempt {row['attempts'] + 1} of 3"))
+            if accepted:
+                db.execute("UPDATE check_incidents SET pending=NULL WHERE id=? AND pending=?", key)
+                logging.info("Incident %s %s notification accepted", incident.id, event)

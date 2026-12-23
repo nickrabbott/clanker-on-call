@@ -15,7 +15,7 @@ items and correlated tool outputs in memory. Both providers pass proposed
 actions to the same policy and dispatcher. OAuth credentials live separately
 from SQLite and never enter the model context. The ChatGPT preview only
 allows checking output usage after each turn, before dispatch.
-Only the server process exposes a dashboard, with GET-only routes. The bare
+Only the server process exposes a dashboard. The bare
 Python module still supports the original checks-only mode. Server polling
 supports opt-in Slack alerts. External alert ingestion and remediation remain future work.
 
@@ -72,7 +72,7 @@ Paths below are relative to `agent/clanker_on_call/`.
 | `tools/dispatcher.py` | The single execution boundary for model-requested operations. |
 | `policies/permissions.py` | Explicit guide reads and deny-all policy. |
 | `runtime.py`, `history.py` | Monitoring scheduler, admission limit and SQLite history |
-| `web.py`, `dashboard.html` | Read-only dashboard and status endpoint |
+| `web.py`, `dashboard.html`, `dashboard_access.py` | Incident and report views, manual launch authorization |
 | `notifications/` | The application supplies a title and body to a NotificationProvider. SlackWebhook delivers one message to its configured channel. |
 
 The explicit `notify test` command and opt-in server polling use Slack.
@@ -106,6 +106,26 @@ network I/O. Only initial opening and confirmed resolution generate alerts.
 An interruption after Slack accepts a message but before SQLite records it
 can cause a duplicate. New openings supersede stale recovery retries.
 Resolved incidents follow history retention. Active ones survive restarts.
+Polling snapshots also follow `CLANKER_HISTORY_DAYS`. The dashboard reads
+24 recent rounds and lists all active and 20 recently resolved incidents.
+SQLite stores redacted check transitions and delivery outcomes separately
+from the rolling samples. Each incident UUID identifies a read-only page
+and JSON endpoint. Slack links use the configured HTTPS origin exclusively.
+The ingress must authenticate all paths, including direct links and the API.
+
+The only dashboard action is a JSON POST to
+`/api/incidents/<uuid>/investigations`. The server checks the exact browser
+origin and requires a loopback listener and peer or a validated Cloudflare
+Access application assertion. Reading any page is free of model calls.
+SQLite links each new run to its incident in the same transaction that
+reserves the daily slot. A unique request ID rejects replayed submissions.
+The server starts work after returning the report URL identifier. A restart
+can interrupt a run. It never automatically replays a manual request.
+When Slack is enabled, completed reports trigger a single notification attempt
+after persistence. The application sends identifiers, bounded report excerpts
+and an optional report link. Incident alerts use selected check measurements.
+The execution timeline and raw tool payloads stay out of notifications.
+Delivery failures leave both the saved report and incident state unchanged.
 
 ## One investigation
 

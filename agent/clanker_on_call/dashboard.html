@@ -49,19 +49,53 @@ dt{color:var(--dim);text-transform:capitalize}dd{margin:0;text-align:right}
 .identifier{font:11px monospace;color:var(--dim);padding:8px 0 12px}
 @media(max-width:880px){.body{grid-template-columns:minmax(0,1fr);gap:10px}}
 @media(max-width:640px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}select{width:100%;font-size:16px}.title h3{font-size:18px}.step{padding-left:13px}summary.row{gap:5px}.strip{gap:3px}}
+a{color:var(--mint);text-underline-offset:4px}
+.incident{padding:13px 0;text-decoration:none;color:inherit;flex-wrap:wrap}
+.incident+.incident{border-top:1px solid var(--edge)}
+.incident:hover strong{color:var(--mint);text-decoration:underline}
+.incident small{display:block}.incident b{margin-left:auto}
+#case .stats{margin-top:22px}#case h2{margin-bottom:16px}
+#case .step p{font-weight:400;color:#bac6d1;margin:0}
+dialog{background:#111b23;color:inherit;border:1px solid var(--edge);border-radius:14px;width:min(92%,480px);padding:22px}
+dialog::backdrop{background:#050a10cc}dialog p,dialog textarea{margin:12px 0}
+textarea{width:100%;resize:vertical;border-radius:8px;background:#0b1116;color:inherit;padding:10px;font:inherit}
+.primary{background:var(--mint);color:#0b1116;font-weight:650}button:disabled{opacity:.55;cursor:wait}
+#reportLinks{margin:0 0 16px;flex-wrap:wrap}
+#reportLinks a.origin{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:9px 13px;border:1px solid #36515a;border-radius:9px;background:#10282a;text-decoration:none}
+#reportLinks a.origin:hover{border-color:var(--mint)}
+#pick{max-width:min(100%,620px)}
 </style>
 <header><nav><strong><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="2" y="2" width="32" height="32" rx="9"/><path d="M6 19h6l4-10 5 18 3-8h6"/></svg>Clanker on Call</strong><button id="refresh">Refresh</button></nav></header>
 <main>
 <div id="warning" role="alert"></div>
+<div id="case" hidden><a href="/">← Dashboard</a><section id="detail"></section></div>
+<div id="overview">
+<div id="monitor">
 <div id="hero"><div class="label" id="mode">TV guide · Read only</div>
 <h1 id="headline">Connecting…</h1><p class="muted" id="stamp"></p></div>
 <div class="row heading"><h2>Service checks</h2><small>Last 24 rounds · newest at right</small></div>
 <div id="checks" class="grid"></div>
-<section><div class="row heading"><h2>Investigations</h2>
+<section><div class="row heading"><h2>Incidents</h2><small>Active and last 20 resolved</small></div>
+<div id="incidents" class="panel"></div></section>
+</div>
+<section><div class="row heading"><h2 id="runHeading">Investigations</h2>
 <select id="pick" aria-label="Select investigation" hidden></select></div>
 <div class="panel" id="investigation"></div></section>
+</div>
 <footer>Read-only diagnostics · Dashboard refreshes every 10 seconds · Times shown in your time zone</footer>
 </main>
+<dialog id="launch" aria-labelledby="launchTitle">
+<form id="launchForm">
+<h2 id="launchTitle">Investigate incident</h2>
+<p id="selected"></p><p id="opening"></p>
+<p class="muted">This manual run sends incident context and read-only tool results to the configured model. It counts toward the daily limit.</p>
+<label for="guidance">Operator guidance (optional)</label>
+<textarea id="guidance" maxlength="1024" rows="3" placeholder="Your instructions only. Keep logs and secrets out."></textarea>
+<p id="launchError" role="alert" class="error"></p>
+<div class="row"><button type="button" id="cancel">Cancel</button>
+<button type="submit" class="primary" id="submit">Start investigation</button></div>
+</form>
+</dialog>
 <script>
 const $=id=>document.getElementById(id)
 const names={hdhomerun:'HDHomeRun','jellyfin':'Jellyfin','export':'Ubuntu export','xmltv-file':'XMLTV file','jellyfin-guide':'Jellyfin guide'}
@@ -96,8 +130,12 @@ function evidence(parent,e,report){
  add(details,'div',e.id,'identifier')
 }
 let runs=[],busy=false,rendered=''
+function incidentLabel(run){
+ const check=names[run.incident_check]||run.incident_check||'Incident'
+ return check+' · #'+run.incident_id.slice(0,8)
+}
 function showRun(){
- const root=$('investigation'),run=runs.find(r=>r.id===$('pick').value)
+ const root=$('investigation'),run=runPage?runs[0]:runs.find(r=>r.id===$('pick').value)
  const version=JSON.stringify(run||null)
  if(version===rendered)return
  rendered=version
@@ -105,6 +143,16 @@ function showRun(){
  root.replaceChildren()
  if(!run){add(root,'p','No investigations recorded yet.','muted');return}
  root.dataset.run=run.id
+ const links=add(root,'div','','row')
+ links.id='reportLinks'
+ if(run.incident_id){
+  const origin=add(links,'a','','origin')
+  origin.href='/incidents/'+run.incident_id
+  add(origin,'span','Source incident','label')
+  add(origin,'strong',incidentLabel(run)+' →')
+ }
+ if(runPage)add(links,'a','Dashboard').href='/'
+ else add(links,'a','Open investigation →').href='/investigations/'+run.id
  const title=add(root,'div','','row title')
  add(title,'h3',run.summary)
  add(title,'b',run.state.replaceAll('_',' '),run.state)
@@ -139,7 +187,107 @@ function showRun(){
  step(run.state==='completed'?'Report submitted':run.state==='running'?'Working…':'Stopped · '+run.state.replaceAll('_',' '))
  for(const d of root.querySelectorAll('details'))d.open=opened.includes(d.dataset.call)
 }
+const incidentPage=location.pathname.startsWith('/incidents/')
+const runPage=location.pathname.startsWith('/investigations/')
+if(runPage){
+ $('monitor').hidden=true
+ $('runHeading').textContent='Investigation'
+ document.title='Investigation · Clanker on Call'
+}
+$('overview').hidden=incidentPage
+$('case').hidden=!incidentPage
+const local=iso=>new Date(iso).toLocaleString()
+const tone=i=>i.state==='resolved'?'ok':i.state==='open'&&i.last_status==='failing'?'failing':'unknown'
+function showIncidents(items){
+ const root=$('incidents')
+ root.replaceChildren()
+ if(!items.length)add(root,'span','No incidents recorded.','muted')
+ for(const i of items){
+  const row=add(root,'a','','row incident')
+  row.href='/incidents/'+i.id
+  const text=add(row,'div','')
+  add(text,'strong',names[i.check]||i.check)
+  add(text,'small',i.id.slice(0,8)+' · '+local(i.resolved_at||i.opened_at||i.first_detected_at))
+  add(row,'b',i.state,tone(i))
+ }
+}
+function showIncident(i){
+ const root=$('detail'),title=names[i.check]||i.check
+ document.title=title+' · '+i.state+' · Clanker on Call'
+ root.replaceChildren()
+ add(root,'div','Incident · '+i.id.slice(0,8),'label')
+ const head=add(root,'div','','row title')
+ add(head,'h1',title)
+ add(head,'b',i.state,tone(i))
+ const reasons={failure:'Repeated failed checks',unknown:'Repeated inconclusive checks',no_healthy_sample:'No healthy sample across repeated checks'}
+ add(root,'p',reasons[i.opening_reason]||'Waiting for confirmation','muted')
+ const stats=add(root,'div','','stats')
+ const priority=i.events.findLast(e=>e.priority)?.priority
+ const minutes=Math.floor((Date.parse(i.resolved_at||i.last_observed_at)-Date.parse(i.first_detected_at))/60000)
+ for(const [label,value] of [['Last check',i.last_status],['Priority',priority||'Unrecorded'],['Observed duration',minutes+' min'],['Current streak',i.streak+' checks']]){
+  const cell=add(stats,'div','')
+  add(cell,'div',label,'label');add(cell,'strong',value)
+ }
+ const body=add(root,'div','','body')
+ const timeline=add(body,'div','','panel')
+ add(timeline,'h2','Incident timeline')
+ if(!i.events.length)add(timeline,'p','No detailed events recorded for this incident.','muted')
+ for(const e of i.events){
+  const step=add(timeline,'div','','step')
+  add(step,'div',e.event[0].toUpperCase()+e.event.slice(1))
+  add(step,'small',date(e.at))
+  if(e.detail)add(step,'p',e.detail)
+ }
+ const info=add(body,'div','','panel')
+ add(info,'h2','Check history')
+ for(const [label,at] of [['First detected',i.first_detected_at],['Opened',i.opened_at],['Last observed',i.last_observed_at],['Resolved',i.resolved_at]]){
+  if(at){add(info,'div',label,'label');add(info,'p',local(at))}
+ }
+ add(info,'code',i.id)
+ const section=add(root,'section','','panel')
+ const heading=add(section,'div','','row heading')
+ add(heading,'h2','Investigations')
+ if(i.can_launch&&!i.runs.some(r=>r.state==='running')){
+  const start=add(heading,'button','Investigate','primary')
+  start.onclick=()=>{
+   $('selected').textContent=title+' · '+i.state+' · Last check '+i.last_status+' at '+local(i.last_observed_at)
+   const opening=i.events.find(e=>e.event.startsWith('open · '))
+   $('opening').textContent=opening?'Opening evidence · '+opening.detail:''
+   $('launchError').textContent=''
+   $('launchForm').reset()
+   $('launchForm').dataset.request=crypto.randomUUID()
+   $('launch').showModal()
+  }
+ }
+ if(!i.runs.length)add(section,'p','No linked investigations yet.','muted')
+ for(const run of i.runs){
+  const row=add(section,'a','','row incident')
+  row.href='/investigations/'+run.id
+  add(row,'strong',date(run.at)+' →')
+  add(row,'b',run.state.replaceAll('_',' '),run.state)
+ }
+}
+$('cancel').onclick=()=>$('launch').close()
+$('launchForm').onsubmit=async event=>{
+ event.preventDefault()
+ if($('submit').disabled)return
+ $('submit').disabled=true
+ $('launchError').textContent=''
+ try{
+  const response=await fetch('/api'+location.pathname+'/investigations',{
+   method:'POST',headers:{'Content-Type':'application/json'},redirect:'error',
+   body:JSON.stringify({request_id:$('launchForm').dataset.request,guidance:$('guidance').value}),
+   signal:AbortSignal.timeout(15000)
+  })
+  const result=await response.json()
+  if(!response.ok){$('launchError').textContent=result.error;return}
+  location.assign('/investigations/'+result.id)
+ }catch{
+  $('launchError').textContent='Launch unconfirmed. Check the incident for a new run before retrying.'
+ }finally{$('submit').disabled=false}
+}
 function render(data){
+ showIncidents(data.incidents)
  const last=data.samples[0],checks=last?.checks||[]
  const stale=last&&data.now-last.at>data.interval+data.deadline+90
  const issues=checks.filter(c=>c.status!=='ok').length
@@ -162,7 +310,7 @@ function render(data){
  }
  const pick=$('pick'),old=pick.value,latest=runs[0]?.id
  runs=data.runs;pick.hidden=!runs.length;pick.replaceChildren()
- for(const r of runs)add(pick,'option',date(r.at)+' · '+r.source).value=r.id
+ for(const r of runs)add(pick,'option',date(r.at)+' · '+(r.incident_id?incidentLabel(r):r.source)).value=r.id
  if(old!==latest&&runs.some(r=>r.id===old))pick.value=old
  showRun()
 }
@@ -170,9 +318,14 @@ async function update(){
  if(busy)return
  busy=true
  try{
-  const response=await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(8000)})
+  const response=await fetch(incidentPage||runPage?'/api'+location.pathname:'/api/status',{cache:'no-store',signal:AbortSignal.timeout(8000)})
+  if((incidentPage||runPage)&&response.status===404){$(incidentPage?'detail':'investigation').textContent='Record unavailable or expired.';$('warning').textContent='';return}
   if(!response.ok)throw Error()
-  render(await response.json());$('warning').textContent=''
+  const data=await response.json()
+  if(incidentPage)showIncident(data)
+  else if(runPage){runs=[data];showRun()}
+  else render(data)
+  $('warning').textContent=''
  }catch{$('warning').textContent='Connection lost. Displayed results may be stale.'}
  finally{busy=false}
 }

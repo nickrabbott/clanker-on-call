@@ -30,8 +30,11 @@ def cli(argv=None):
     serve = commands.add_parser("serve", help="Poll and serve the private dashboard")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8080)
+    serve.add_argument("--no-notify", action="store_true", help="Disable Slack delivery for this server process")
     manual = commands.add_parser("investigate", help="Run one provider-backed read-only investigation")
     manual.add_argument("summary")
+    manual.add_argument("--incident-id", help="Link the investigation to an existing incident UUID")
+    manual.add_argument("--no-notify", action="store_true", help="Skip the Slack completion message")
     manual.add_argument("--guidance", default="", help="Trusted operator guidance only. Never paste alerts here.")
     commands.add_parser("doctor", help="Check configuration and perform read-only probes without inference")
     notify = commands.add_parser("notify", help="Check outbound notification delivery")
@@ -84,15 +87,19 @@ def cli(argv=None):
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("httpx2").setLevel(logging.WARNING)
     runtime = Runtime()
+    runtime.suppress_notifications = args.no_notify
     if args.command == "investigate":
-        result = asyncio.run(runtime.run(Incident("manual", "tv-guide", args.summary), guidance=args.guidance))
+        result = asyncio.run(runtime.run(Incident("manual", "tv-guide", args.summary),
+                                         guidance=args.guidance, incident_id=args.incident_id))
         print(json.dumps(result, indent=2))
         return 0 if result["reason"] == "completed" else 1
 
     import uvicorn
     from clanker_on_call.web import dashboard
 
-    uvicorn.run(dashboard(runtime), host=args.host, port=args.port, access_log=False)
+    local = args.host in {"127.0.0.1", "::1", "localhost"}
+    uvicorn.run(dashboard(runtime, local=local), host=args.host, port=args.port,
+                access_log=False, proxy_headers=False)
 
 
 def entrypoint():

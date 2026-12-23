@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+from html import escape
 
 import httpx2 as httpx
 
@@ -17,7 +18,7 @@ class SlackWebhook:
 
     async def send(self, notification: Notification) -> None:
         payload = {
-            "text": f"{notification.title}\n{notification.body}",
+            "text": escape(f"{notification.title}\n{notification.body}", quote=False),
             "mrkdwn": False,
             "unfurl_links": False,
             "unfurl_media": False,
@@ -26,6 +27,11 @@ class SlackWebhook:
                 for kind, text in (("header", notification.title), ("section", notification.body))
             ],
         }
+        if notification.url:
+            payload["blocks"].append({
+                "type": "section",
+                "text": {"type": "mrkdwn", "text": f"<{notification.url}|{notification.link_label}>"},
+            })
         try:
             async with asyncio.timeout(10), httpx.AsyncClient(
                 timeout=5, follow_redirects=False, trust_env=False

@@ -1,0 +1,95 @@
+"""Concise phone-friendly summaries. Keep diagnostic payloads in the dashboard."""
+
+import re
+from datetime import UTC
+
+from clanker_on_call.incidents.models import CheckIncident, OpeningReason
+from clanker_on_call.notifications import Notification
+from clanker_on_call.tools.sanitize import redact
+
+
+CHECKS = {
+    "jellyfin": ("Jellyfin", "Check Jellyfin health and connectivity."),
+    "jellyfin-guide": ("Jellyfin guide", "Compare XMLTV coverage with Jellyfin and check the last guide refresh."),
+    "xmltv-file": ("XMLTV file", "Check the last Ubuntu export and the mounted guide file."),
+    "export": ("Ubuntu export", "Check the export timer, last run and NFS mount."),
+    "hdhomerun": ("HDHomeRun", "Check device reachability and tuner discovery."),
+}
+REASONS = {
+    OpeningReason.FAILURE: "Repeated failed checks.",
+    OpeningReason.UNKNOWN: "Repeated inconclusive checks. Service health is unknown.",
+    OpeningReason.NO_HEALTHY_SAMPLE: "No healthy sample across repeated checks.",
+}
+
+
+def _measurement(detail: str) -> str:
+    """Forward only recognizable check measurements, never arbitrary exceptions."""
+    if re.fullmatch(
+        r"(?:[0-9.]+ h minimum · [0-9.]+ h target · [0-9]+ channels|"
+        r"(?:Healthy|Unhealthy|Degraded|[0-9]+ tuners reported) · [0-9.]+ ms)", detail
+    ):
+        return detail
+    issues = []
+    if detail.startswith("last run failed ("):
+        issues.append("Last export failed")
+    for problem in ("timer is not active", "share is not mounted"):
+        if problem in detail.split("; "):
+            issues.append(problem.capitalize())
+    return " · ".join(issues)
+
+
+def incident_notice(incident: CheckIncident, event: str, opening, recovery, origin: str) -> Notification:
+    name, hint = CHECKS.get(incident.check, (incident.check, "Review the incident timeline."))
+    resolved = event == "resolved"
+    when = incident.resolved_at if resolved else incident.opened_at
+    priority = opening["priority"].capitalize() + " priority · " if opening else ""
+    lines = [priority + ("Recovery confirmed." if resolved else REASONS[incident.opening_reason])]
+    if opening and (value := _measurement(opening["detail"])):
+        lines.append(("At opening · " if resolved else "") + value)
+    if resolved:
+        if recovery and (value := _measurement(recovery["detail"])):
+            lines.append("At recovery · " + value)
+        minutes = int((when - incident.opened_at).total_seconds() // 60)
+        duration = f"{minutes // 60}h {minutes % 60}m" if minutes >= 60 else f"{minutes}m"
+        lines.append(f"{incident.streak} consecutive healthy checks. Open for {duration if minutes else 'under a minute'}.")
+    else:
+        lines.append(hint)
+    lines.append(f"{when.astimezone(UTC):%b %d, %H:%M UTC} · Incident {str(incident.id)[:8]}")
+    icon = "🟢" if resolved else "🔴" if incident.opening_reason == OpeningReason.FAILURE else "🟠"
+    return Notification(
+        title=f"{icon} {name} · {event.upper()}",
+        body="\n".join(lines),
+        url=f"{origin}/incidents/{incident.id}" if origin else None,
+    )
+
+
+def investigation_notice(run_id, incident_id, report: dict, origin: str) -> Notification:
+    sections = []
+    seen = set()
+    for field, label, limit in (
+        ("summary", "Findings", 450),
+        ("recommendation", "Recommended action", 350),
+        ("hypothesis", "Assessment", 250),
+    ):
+        text = " ".join(redact(report.get(field) or "").split())
+        text = re.sub(r"(?i)https?://\S+", "[link omitted]", text)
+        text = re.sub(r"\s*\(call_[\w-]+\)|\bcall_[\w-]+", "", text).strip()
+        if not text or text.casefold() in seen:
+            continue
+        seen.add(text.casefold())
+        if len(text) > limit:
+            # Never cut a proposed action in half and omit its conditions.
+            if field == "recommendation":
+                text = "Review the full recommendation in the dashboard."
+            else:
+                text = text[:limit].rsplit(" ", 1)[0] + "…"
+        sections.append(f"{label}\n{text}")
+    reference = f"Report {str(run_id)[:8]}"
+    if incident_id:
+        reference += f" · Incident {str(incident_id)[:8]}"
+    return Notification(
+        title="🔎 Investigation completed",
+        body="\n\n".join([*sections, reference]),
+        url=f"{origin}/investigations/{run_id}" if origin else None,
+        link_label="View investigation",
+    )

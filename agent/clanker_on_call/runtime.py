@@ -13,10 +13,15 @@ from pydantic import PositiveInt, TypeAdapter
 
 from clanker_on_call.agent.loop import investigate
 from clanker_on_call.agent.models import StopReason
-from clanker_on_call.config import Limits, SettingError, get_setting, investigation_tools, load_checks, model_provider
+from clanker_on_call.config import (
+    DEFAULT_DAILY_RUNS, Limits, SettingError, dashboard_url, get_setting,
+    investigation_tools, load_checks, model_provider,
+)
 from clanker_on_call.history import History
 from clanker_on_call.incidents.models import Incident
 from clanker_on_call.incidents.policy import resolve_policy
+from clanker_on_call.notifications import NotificationProvider
+from clanker_on_call.notifications.messages import investigation_notice
 from clanker_on_call.notifications.incidents import deliver_pending
 from clanker_on_call.notifications.slack import SlackWebhook
 from clanker_on_call.monitoring.checks.runner import Status, run_check
@@ -30,12 +35,14 @@ def positive(key, default):
 
 
 class Runtime:
+    suppress_notifications = False
+
     def __init__(self):
         self.history = History(get_setting("CLANKER_DATA", "./data"), positive("CLANKER_HISTORY_DAYS", "30"))
         self.interval = positive("CHECK_INTERVAL", "3600")
         self.auto = get_setting("CLANKER_AUTO", "false").lower() == "true"
         self.limits = Limits.from_env()
-        self.daily = positive("CLANKER_DAILY_RUNS", "3")
+        self.daily = positive("CLANKER_DAILY_RUNS", DEFAULT_DAILY_RUNS)
         self.checks = load_checks()
         self.service_secrets = (get_setting("JELLYFIN_API_KEY"), get_setting("VM_MCP_TOKEN"))
         self.tools = investigation_tools()
@@ -46,7 +53,18 @@ class Runtime:
     def credentials(self):
         return get_setting("ANTHROPIC_MODEL"), get_setting("ANTHROPIC_API_KEY")
 
-    async def run(self, incident, fingerprint="", *, guidance: str = ""):
+    async def run(self, incident, fingerprint="", *, guidance: str = "", incident_id=None):
+        return await self._execute(incident, guidance, fingerprint, incident_id)
+
+    async def finish_reserved(self, incident, guidance: str, incident_id):
+        """Complete a dashboard reservation even if provider setup fails."""
+        try:
+            await self._execute(incident, guidance, incident_id=incident_id, reserved=True)
+        except Exception as error:
+            logging.error("Investigation setup failed (%s)", type(error).__name__)
+            self.history.update(incident, [], StopReason.ERROR.value)
+
+    async def _execute(self, incident, guidance, fingerprint="", incident_id=None, *, reserved=False):
         if self.provider == "openai":
             from clanker_on_call.providers.chatgpt import access_token, USAGE
             from clanker_on_call.providers.openai import OpenAIModel
@@ -62,10 +80,12 @@ class Runtime:
             connect = partial(AsyncAnthropic, api_key=key, max_retries=0, timeout=60)
         secrets = (key, *self.service_secrets)
         incident = replace(incident, summary=redact(incident.summary[:2048], secrets))
-        blocked = self.history.reserve(incident, fingerprint, self.daily, self.limits.deadline_seconds)
-        if blocked:
-            logging.info("Skipped investigation (%s)", blocked)
-            return {"reason": blocked}
+        if not reserved:
+            blocked = self.history.reserve(incident, fingerprint, self.daily, self.limits.deadline_seconds,
+                                           incident_id=incident_id)
+            if blocked:
+                logging.info("Skipped investigation (%s)", blocked)
+                return {"reason": blocked}
         events = []
 
         def trace(event):
@@ -92,7 +112,29 @@ class Runtime:
             state, report = StopReason.ERROR.value, None
         self.history.update(incident, events, state, report)
         logging.info("Investigation %s %s", incident.id, state)
+        if state == StopReason.COMPLETED and report:
+            await self._notify_completion(incident.id, incident_id, report)
         return {"reason": state, "report": report, "events": events}
+
+    def notification_provider(self) -> NotificationProvider | None:
+        if self.suppress_notifications:
+            return None
+        enabled = get_setting("CLANKER_SLACK_ALERTS", "false").lower()
+        if enabled not in ("true", "false"):
+            raise SettingError("CLANKER_SLACK_ALERTS must be true or false")
+        return SlackWebhook(get_setting("SLACK_WEBHOOK_URL")) if enabled == "true" else None
+
+    async def _notify_completion(self, run_id, incident_id, report):
+        """Attempt once after saving. Delivery cannot change the investigation outcome."""
+        try:
+            provider = self.notification_provider()
+            if not provider:
+                return
+            await provider.send(investigation_notice(run_id, incident_id, report, dashboard_url()))
+        except Exception as error:
+            logging.warning("Investigation %s notification unconfirmed (%s)", run_id, type(error).__name__)
+        else:
+            logging.info("Investigation %s notification accepted", run_id)
 
     async def poll(self):
         policies = {}
@@ -102,11 +144,9 @@ class Runtime:
                 policies[check.name] = resolve_policy(get_setting(key, "medium").lower())
             except ValueError:
                 raise SettingError(f"{key} must be low, medium or high") from None
-        enabled = get_setting("CLANKER_SLACK_ALERTS", "false").lower()
-        if enabled not in ("true", "false"):
-            raise SettingError("CLANKER_SLACK_ALERTS must be true or false")
-        provider = SlackWebhook(get_setting("SLACK_WEBHOOK_URL")) if enabled == "true" else None
+        provider = self.notification_provider()
         delivery = None
+        origin = dashboard_url()
         # Keep sampling while one model investigation is waiting for I/O.
         active = None
         async with asyncio.TaskGroup() as tasks:
@@ -123,7 +163,7 @@ class Runtime:
                 fingerprint = ", ".join(failures)
                 self.history.record(checks, fingerprint, policies=policies, notify=provider is not None)
                 if provider and (delivery is None or delivery.done()):
-                    delivery = tasks.create_task(deliver_pending(self.history, provider, set(policies)))
+                    delivery = tasks.create_task(deliver_pending(self.history, provider, set(policies), origin))
                 if self.auto and failures and (active is None or active.done()):
                     incident = Incident("monitor", "tv-guide", fingerprint, tuple(results))
                     active = tasks.create_task(self.run(incident, fingerprint))

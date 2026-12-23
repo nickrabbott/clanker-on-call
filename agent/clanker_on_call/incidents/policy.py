@@ -13,6 +13,7 @@ class Criticality(StrEnum):
 
 class IncidentPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    priority: Criticality = Criticality.MEDIUM
 
     failure_threshold: PositiveInt
     unknown_threshold: PositiveInt
@@ -36,4 +37,4 @@ _DEFAULTS = {
 def resolve_policy(criticality: Criticality = Criticality.MEDIUM, **overrides: int) -> IncidentPolicy:
     """Validate the effective thresholds without mutating shared service defaults."""
     defaults = _DEFAULTS[Criticality(criticality)]
-    return IncidentPolicy.model_validate(defaults.model_dump() | overrides)
+    return IncidentPolicy.model_validate(defaults.model_dump() | overrides | {"priority": Criticality(criticality)})

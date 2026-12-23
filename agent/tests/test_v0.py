@@ -93,6 +93,30 @@ def test_budget_before_batch(stale_guide):
     assert result.reason == StopReason.BUDGET_EXHAUSTED
 
 
+def test_daily_investigation_limit(tmp_path, monkeypatch):
+    from clanker_on_call.runtime import Runtime
+
+    monkeypatch.setenv("CLANKER_DATA", str(tmp_path))
+    monkeypatch.setenv("CLANKER_AUTO", "false")
+    for key in ("VM_MCP_TOKEN", "JELLYFIN_API_KEY"):
+        monkeypatch.setenv(key, "unused")
+        monkeypatch.delenv(key + "_FILE", raising=False)
+    monkeypatch.delenv("CLANKER_DAILY_RUNS_FILE", raising=False)
+    with patch("clanker_on_call.runtime.load_checks", return_value=[]), patch(
+        "clanker_on_call.runtime.investigation_tools", return_value={}
+    ):
+        monkeypatch.setenv("CLANKER_DAILY_RUNS", "3")
+        assert Runtime().daily == 3
+        monkeypatch.setenv("CLANKER_DAILY_RUNS", "")
+        runtime = Runtime()
+    assert runtime.daily == 20
+    for _ in range(20):
+        run = Incident("manual", "guide", "test")
+        assert runtime.history.reserve(run, "", runtime.daily, 60) is None
+        runtime.history.update(run, [], "completed")
+    assert runtime.history.reserve(Incident("manual", "guide", "test"), "", runtime.daily, 60) == "daily limit"
+
+
 def test_history_and_dashboard(tmp_path):
     history = History(tmp_path)
     runtime = SimpleNamespace(history=history, auto=False, interval=30, limits=Limits())
