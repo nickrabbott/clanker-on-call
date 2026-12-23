@@ -186,7 +186,7 @@ to change the 30-day window (minimum one day). Cleanup runs during polling
 and investigation reservation. Each snapshot is capped at 2 KiB. Journal
 text is excluded. Older runs retain their original metadata only. Reports can contain sensitive information. Raw tool
 payloads and model conversations are not archived. Review recommendations
-yourself. Monitoring and investigations do not automatically send alerts or remediate.
+yourself. Remediation is disabled.
 
 ## Test Slack delivery
 
@@ -209,6 +209,37 @@ The file creation command refuses to overwrite an existing file. Treat the
 webhook URL as a password. The test sends one fixed message with no model
 call or service probes. Check Slack and your phone separately. A timeout
 can occur after delivery, so check the channel before retrying.
+
+## Incident alerts
+
+Starting in v0.2.0, `serve` tracks incidents even with alerts off.
+After testing Slack, configure the server environment and restart it.
+The released v0.1.0 image does not include this feature.
+
+```dotenv
+CLANKER_SLACK_ALERTS=true
+SLACK_WEBHOOK_URL_FILE=../secrets/slack_webhook_url
+CLANKER_PRIORITY_JELLYFIN=high
+CLANKER_AUTO=false
+```
+
+Compose uses `/run/secrets/slack_webhook_url` inside the container. Keep one
+poller per database. The bare checks-only command does not deliver alerts.
+Slack is off by default. Disabling delivery clears pending notices on the
+next poll. Enabling delivery does not retroactively page for already open incidents.
+
+Use `CLANKER_PRIORITY_` with `JELLYFIN`, `JELLYFIN_GUIDE`, `EXPORT`,
+`XMLTV_FILE` or `HDHOMERUN`. Each defaults to `medium`. Low, medium and high
+require 4, 3 and 2 consecutive failures respectively, or 6, 4 and 3 unknowns.
+See the [mixed thresholds](../ARCHITECTURE.md#check-lifecycle). At the default
+hourly interval even a high priority failure takes two samples to open.
+
+Slack gets the check name, event, short incident ID, UTC time and a fixed
+reason. No model call, raw check output or logs are needed. Two consecutive
+healthy samples confirm recovery. An unconfirmed delivery is retried on
+later rounds up to three total attempts. Check server logs for failures.
+Timeouts or restarts can produce duplicate messages. Alert thresholds do
+not change the separate automatic investigation setting.
 
 ## Jellyfin investigation tools
 

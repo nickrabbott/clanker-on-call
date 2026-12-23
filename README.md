@@ -40,8 +40,8 @@ requests reads. The dashboard starts empty
 and has no built-in authentication. Keep it behind your private ingress.
 Paid inference, export log access and automated investigation are off by
 default. The agent has no remediation tools. The development CLI supports a
-[manual Slack delivery test](agent/README.md#test-slack-delivery). Automatic
-paging is disabled.
+[manual Slack delivery test](agent/README.md#test-slack-delivery). Server
+polling supports [opt-in incident alerts](agent/README.md#incident-alerts).
 
 ## Builds and releases
 
@@ -57,14 +57,14 @@ both Python suites, Compose validation and an isolated AMD64 smoke test.
 No homelab secrets or model credentials belong in GitHub Actions.
 
 1. After checks pass on main, create a GitHub Release from the tested commit.
-   Use a new tag such as `v0.1.0`. Publishing a stable release reruns verification
+   Use a new tag such as `v0.2.0`. Publishing a stable release reruns verification
    and then publishes Linux AMD64 and ARM64 images. Prereleases only run checks.
 2. Wait for the publish job. Check both platforms in its summary and confirm
    the GHCR package is private. Record the image index digest and previous
    deployment reference before upgrading. A release can exist even if CI fails.
 3. Give TrueNAS pull access to the private package using its registry settings.
    Keep registry credentials out of Compose. Set `AGENT_IMAGE` to
-   `ghcr.io/nickrabbott/clanker-on-call:v0.1.0` or pin the index with
+   `ghcr.io/nickrabbott/clanker-on-call:v0.2.0` or pin the index with
    `ghcr.io/nickrabbott/clanker-on-call@sha256:<digest>`.
 4. Apply the [TrueNAS deployment steps](agent/README.md#deploy-on-truenas)
    manually. Check the dashboard and persistent history. Roll back by restoring

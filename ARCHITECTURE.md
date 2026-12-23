@@ -16,8 +16,8 @@ actions to the same policy and dispatcher. OAuth credentials live separately
 from SQLite and never enter the model context. The ChatGPT preview only
 allows checking output usage after each turn, before dispatch.
 Only the server process exposes a dashboard, with GET-only routes. The bare
-Python module still supports the original checks-only mode. Escalation,
-external alerts and remediation in the diagram are future work.
+Python module still supports the original checks-only mode. Server polling
+supports opt-in Slack alerts. External alert ingestion and remediation remain future work.
 
 The standalone `doctor` and `tools run` commands share the same tool factories,
 GuideReads policy, argument validation, dispatch and limits. They never create
@@ -61,7 +61,7 @@ Paths below are relative to `agent/clanker_on_call/`.
 | `services/` | Jellyfin and optional HDHomeRun discovery reads over HTTP, XMLTV reader and Ubuntu MCP reads. Keep protocol details here. |
 | `incidents/models.py` | Stable incident identity, timestamps, initial check evidence and application-owned state |
 | `incidents/policy.py` | Resolve low, medium or high criticality into validated per-check thresholds. |
-| `incidents/lifecycle.py` | Pure check incident transitions. Polling integration is pending. |
+| `incidents/lifecycle.py`, `incidents/store.py` | Pure transitions and durable per-check state, written with each poll snapshot |
 | `agent/models.py` | Model session protocol, context, turn, report and investigation outcome contracts |
 | `agent/context.py`, `prompts/oncall.md` | Bounded incident context and trusted instructions |
 | `agent/loop.py` | Read-only investigation. Owns cumulative budgets and model/tool iteration. |
@@ -75,13 +75,13 @@ Paths below are relative to `agent/clanker_on_call/`.
 | `web.py`, `dashboard.html` | Read-only dashboard and status endpoint |
 | `notifications/` | The application supplies a title and body to a NotificationProvider. SlackWebhook delivers one message to its configured channel. |
 
-Only the explicit `notify test` command invokes delivery today. It selects
-Slack at the CLI boundary. Neither the model nor diagnostic tools choose
+The explicit `notify test` command and opt-in server polling use Slack.
+Neither the model nor diagnostic tools choose
 destinations or send messages. Acceptance by Slack does not confirm phone
 delivery. Incident triggers, suppression and retries belong to the application.
 
 
-## Check lifecycle (offline only)
+## Check lifecycle
 
 An `Incident` is the current input to a single investigation. A `CheckIncident`
 tracks one check across samples. The caller provides the UUID and observation
@@ -97,8 +97,15 @@ Failure or lost visibility during recovery returns the same incident to open.
 
 Specific streaks take precedence over the mixed fallback. The opening reason
 records the original evidence. The latest status can change independently.
-Investigation and escalation are separate decisions. These rules have no
-effect on live polling until persistence and coordination are wired in.
+Investigation and escalation are separate decisions. The existing automatic
+investigation fingerprint still uses raw failing and unknown samples.
+
+One server poller writes each snapshot, lifecycle and pending Slack event in
+one SQLite transaction. A separate task claims delivery attempts before doing
+network I/O. Only initial opening and confirmed resolution generate alerts.
+An interruption after Slack accepts a message but before SQLite records it
+can cause a duplicate. New openings supersede stale recovery retries.
+Resolved incidents follow history retention. Active ones survive restarts.
 
 ## One investigation
 

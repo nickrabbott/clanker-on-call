@@ -13,9 +13,12 @@ from pydantic import PositiveInt, TypeAdapter
 
 from clanker_on_call.agent.loop import investigate
 from clanker_on_call.agent.models import StopReason
-from clanker_on_call.config import Limits, get_setting, investigation_tools, load_checks, model_provider
+from clanker_on_call.config import Limits, SettingError, get_setting, investigation_tools, load_checks, model_provider
 from clanker_on_call.history import History
 from clanker_on_call.incidents.models import Incident
+from clanker_on_call.incidents.policy import resolve_policy
+from clanker_on_call.notifications.incidents import deliver_pending
+from clanker_on_call.notifications.slack import SlackWebhook
 from clanker_on_call.monitoring.checks.runner import Status, run_check
 from clanker_on_call.policies.permissions import GuideReads
 from clanker_on_call.providers.anthropic import AnthropicModel
@@ -92,6 +95,18 @@ class Runtime:
         return {"reason": state, "report": report, "events": events}
 
     async def poll(self):
+        policies = {}
+        for check in self.checks:
+            key = "CLANKER_PRIORITY_" + check.name.upper().replace("-", "_")
+            try:
+                policies[check.name] = resolve_policy(get_setting(key, "medium").lower())
+            except ValueError:
+                raise SettingError(f"{key} must be low, medium or high") from None
+        enabled = get_setting("CLANKER_SLACK_ALERTS", "false").lower()
+        if enabled not in ("true", "false"):
+            raise SettingError("CLANKER_SLACK_ALERTS must be true or false")
+        provider = SlackWebhook(get_setting("SLACK_WEBHOOK_URL")) if enabled == "true" else None
+        delivery = None
         # Keep sampling while one model investigation is waiting for I/O.
         active = None
         async with asyncio.TaskGroup() as tasks:
@@ -106,7 +121,9 @@ class Runtime:
                           for r in results]
                 failures = [f"{r.check} {r.status.value}" for r in results if r.status != Status.OK]
                 fingerprint = ", ".join(failures)
-                self.history.record(checks, fingerprint)
+                self.history.record(checks, fingerprint, policies=policies, notify=provider is not None)
+                if provider and (delivery is None or delivery.done()):
+                    delivery = tasks.create_task(deliver_pending(self.history, provider, set(policies)))
                 if self.auto and failures and (active is None or active.done()):
                     incident = Incident("monitor", "tv-guide", fingerprint, tuple(results))
                     active = tasks.create_task(self.run(incident, fingerprint))

@@ -6,6 +6,8 @@ import time
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+from clanker_on_call.incidents.store import SCHEMA, observe
+
 
 class History:
     def __init__(self, directory: str, days: int = 30):
@@ -14,6 +16,7 @@ class History:
         path.mkdir(parents=True, exist_ok=True)
         self.path = path / "clanker.sqlite3"
         with self.connect() as db:
+            db.executescript(SCHEMA)
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS snapshots (
                     id INTEGER PRIMARY KEY, at REAL, checks TEXT, fingerprint TEXT);
@@ -28,10 +31,18 @@ class History:
             db.row_factory = sqlite3.Row
             yield db
 
-    def record(self, checks: list[dict], fingerprint: str):
+    def record(self, checks: list[dict], fingerprint: str, *, policies=None, notify=False):
+        now = time.time()
         with self.connect() as db:
             db.execute("INSERT INTO snapshots(at, checks, fingerprint) VALUES(?,?,?)",
-                       (time.time(), json.dumps(checks), fingerprint))
+                       (now, json.dumps(checks), fingerprint))
+            if policies is not None:
+                if not notify:
+                    db.execute("""UPDATE check_incidents SET pending=NULL, attempts=0
+                                  WHERE pending IS NOT NULL OR (resolved IS NULL AND attempts>0)""")
+                for sample in checks:
+                    observe(db, sample, policies[sample["name"]], now, notify)
+            db.execute("DELETE FROM check_incidents WHERE resolved < ?", (now - self.days * 86400,))
             db.execute("DELETE FROM snapshots WHERE id <= (SELECT max(id)-168 FROM snapshots)")
             db.execute("DELETE FROM runs WHERE at < ?", (time.time() - self.days * 86400,))
 
