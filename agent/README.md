@@ -150,9 +150,9 @@ use `docker compose --env-file ../homelab.env up -d --no-build`.
 Open the private dashboard at / and check that three cards populate, plus
 one each for XMLTV and HDHomeRun when enabled.
 Compare their timestamps and guide coverage to Jellyfin. /healthz checks the
-web process only. /api/status returns the latest 24 rounds, 20 runs,
-active incidents and the last 20 resolved incidents.
-The UI refreshes every 10 seconds. CHECK_INTERVAL controls polling, in seconds.
+web process only. /api/status returns the latest 24 snapshots, 24 observations
+per enabled check in `cards`, 20 runs, active incidents and the last 20
+resolved incidents. The UI refreshes every 10 seconds.
 An unavailable VM should produce UNKNOWN. Check routing, the MCP token and
 the VM listener's exact host and port before enabling automated investigations.
 
@@ -212,6 +212,39 @@ webhook URL as a password. The test sends one fixed message with no model
 call or service probes. Check Slack and your phone separately. A timeout
 can occur after delivery, so check the channel before retrying.
 
+## Independent check schedules
+
+Each check runs immediately at startup. A check waits for its own previous
+request to finish before starting its timer. The following example keeps
+service health checks frequent and limits guide reads.
+
+```yaml
+CHECK_INTERVAL: "300"
+CLANKER_INTERVAL_JELLYFIN: "30"
+CLANKER_INTERVAL_HDHOMERUN: "60"
+CLANKER_INTERVAL_EXPORT: "300"
+CLANKER_INTERVAL_XMLTV_FILE: "900"
+CLANKER_INTERVAL_JELLYFIN_GUIDE: "900"
+```
+
+Every interval uses positive whole seconds. Unset or blank check overrides
+inherit `CHECK_INTERVAL`. During pending and recovering incidents, `serve`
+shortens the wait to at most 15 seconds for Jellyfin health and HDHomeRun,
+30 seconds for export, and 60 seconds for each guide check. Set
+`CLANKER_CONFIRMATION_INTERVAL` to override those ceilings globally. Open
+incidents return to the normal interval until a healthy sample arrives.
+The checks-only command uses normal intervals without incident tracking.
+
+For example, a high-priority Jellyfin failure needs two failed samples.
+With the settings above, detection typically takes up to 30 seconds for the
+first sample plus 15 seconds for confirmation, plus request time. Loss of
+visibility needs three samples. A guide check can take up to 15 minutes
+to notice the first healthy sample after a refresh.
+
+Each card shows its own interval and observation age. The 24 history
+marks represent samples of that check, so the time spans vary by card.
+A card becomes overdue 90 seconds after its next expected sample.
+
 ## Incident alerts
 
 `serve` tracks incidents even with alerts off.
@@ -240,7 +273,7 @@ UTC time, reason and selected measurements. Opening alerts suggest a
 diagnostic step. Recovery notices include elapsed time and available
 before-and-after measurements. No model call is required. Two consecutive
 healthy samples confirm recovery. An unconfirmed delivery is retried on
-later rounds up to three total attempts. Check server logs for failures.
+later observations of that check up to three total attempts. Check server logs for failures.
 Timeouts or restarts can produce duplicate messages. Alert thresholds do
 not change the separate automatic investigation setting.
 
@@ -375,7 +408,9 @@ version control. The CLI reads settings when a command needs them.
 | XMLTV_PATH | Required only when CLANKER_INCLUDE_XMLTV is true |
 | GUIDE_CHANNELS | Comma-separated channel numbers |
 | GUIDE_MIN_DAYS | Minimum coverage, default 1 |
-| CHECK_INTERVAL | Positive whole seconds between polling rounds, default 3600 |
+| CHECK_INTERVAL | Fallback delay between observations in seconds, default 3600 |
+| CLANKER_INTERVAL_* | Optional per-check normal delay in seconds |
+| CLANKER_CONFIRMATION_INTERVAL | Optional maximum delay while pending or recovering |
 
 `Limits.from_env()` reads the following per-investigation ceilings.
 

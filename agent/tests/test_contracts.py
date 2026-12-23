@@ -46,20 +46,17 @@ def test_default_polling_only_checks(monkeypatch, caplog):
         def check(self):
             return False, "private evidence"
 
-    class EndCycle(Exception):
-        pass
-
-    def stop(interval):
+    async def stop(interval):
         assert interval == 10
-        raise EndCycle
+        raise app.asyncio.CancelledError
 
     monkeypatch.setenv("DRY_RUN", "false")
     monkeypatch.setenv("INVESTIGATE", "true")
     monkeypatch.setenv("CHECK_INTERVAL", "10")
     monkeypatch.delenv("CHECK_INTERVAL_FILE", raising=False)
     monkeypatch.setattr(app, "load_checks", lambda: [Check()])
-    monkeypatch.setattr(app.time, "sleep", stop)
-    with caplog.at_level("INFO"), pytest.raises(EndCycle):
+    monkeypatch.setattr(app.asyncio, "sleep", stop)
+    with caplog.at_level("INFO"):
         app.main()
     assert "guide failing" in caplog.text
     assert "private evidence" not in caplog.text

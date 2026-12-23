@@ -52,7 +52,13 @@ def dashboard(runtime, *, local=False):
     def status(request):
         snapshot = runtime.history.snapshot()
         now = mark_interrupted(snapshot["runs"])
-        return JSONResponse({**snapshot, "now": now, "incidents": runtime.history.incidents(),
+        incidents = runtime.history.incidents()
+        states = {i["check"]: i["state"] for i in incidents if i["state"] != "resolved"}
+        schedules = getattr(runtime, "schedules", {})
+        series = runtime.history.check_series(schedules)
+        cards = [{"name": name, "samples": series[name], "interval": schedule.delay(states.get(name))}
+                 for name, schedule in schedules.items()]
+        return JSONResponse({**snapshot, "now": now, "incidents": incidents, "cards": cards,
                              "interval": runtime.interval, "auto": runtime.auto,
                              "deadline": runtime.limits.deadline_seconds}, headers=headers)
 

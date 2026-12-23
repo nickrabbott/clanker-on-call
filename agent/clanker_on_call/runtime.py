@@ -15,7 +15,7 @@ from clanker_on_call.agent.loop import investigate
 from clanker_on_call.agent.models import StopReason
 from clanker_on_call.config import (
     DEFAULT_DAILY_RUNS, Limits, SettingError, dashboard_url, get_setting,
-    investigation_tools, load_checks, model_provider,
+    investigation_tools, load_checks, load_schedule, model_provider,
 )
 from clanker_on_call.history import History
 from clanker_on_call.incidents.models import Incident
@@ -24,7 +24,8 @@ from clanker_on_call.notifications import NotificationProvider
 from clanker_on_call.notifications.messages import investigation_notice
 from clanker_on_call.notifications.incidents import deliver_pending
 from clanker_on_call.notifications.slack import SlackWebhook
-from clanker_on_call.monitoring.checks.runner import Status, run_check
+from clanker_on_call.monitoring.checks.runner import Status
+from clanker_on_call.monitoring.scheduler import Scheduler
 from clanker_on_call.policies.permissions import GuideReads
 from clanker_on_call.providers.anthropic import AnthropicModel
 from clanker_on_call.tools.sanitize import redact
@@ -145,26 +146,47 @@ class Runtime:
             except ValueError:
                 raise SettingError(f"{key} must be low, medium or high") from None
         provider = self.notification_provider()
-        delivery = None
         origin = dashboard_url()
-        # Keep sampling while one model investigation is waiting for I/O.
+        self.schedules = {name: load_schedule(name, self.interval) for name in policies}
+        scheduler = Scheduler(self.checks, self.schedules)
+        latest = {}
+        pending_delivery = set()
+        ready = asyncio.Event()
         active = None
-        async with asyncio.TaskGroup() as tasks:
+
+        async def deliver():
             while True:
-                results = []
-                for check in self.checks:
-                    result = await asyncio.to_thread(run_check, check)
-                    logging.info("%s %s", result.check, result.status.value)
-                    results.append(result)
-                checks = [{"name": r.check, "status": r.status.value,
-                           "detail": "Check unavailable" if r.status == Status.UNKNOWN else redact(r.summary, self.service_secrets)[:512]}
-                          for r in results]
-                failures = [f"{r.check} {r.status.value}" for r in results if r.status != Status.OK]
-                fingerprint = ", ".join(failures)
-                self.history.record(checks, fingerprint, policies=policies, notify=provider is not None)
-                if provider and (delivery is None or delivery.done()):
-                    delivery = tasks.create_task(deliver_pending(self.history, provider, set(policies), origin))
-                if self.auto and failures and (active is None or active.done()):
-                    incident = Incident("monitor", "tv-guide", fingerprint, tuple(results))
-                    active = tasks.create_task(self.run(incident, fingerprint))
-                await asyncio.sleep(self.interval)
+                await ready.wait()
+                ready.clear()
+                names = pending_delivery.copy()
+                pending_delivery.clear()
+                await deliver_pending(self.history, provider, names, origin)
+
+        def record(result):
+            nonlocal active
+            name = result.check
+            logging.info("%s %s", name, result.status.value)
+            initial = len(latest) < len(policies)
+            latest[name] = result
+            # A partial startup view must not reset investigation deduplication.
+            fingerprint = None
+            if len(latest) == len(policies):
+                fingerprint = ", ".join(f"{key} {latest[key].status.value}" for key in policies
+                                        if latest[key].status != Status.OK)
+            detail = ("Check unavailable" if result.status == Status.UNKNOWN
+                      else redact(result.summary, self.service_secrets)[:512])
+            sample = {"name": name, "status": result.status.value, "detail": detail}
+            states = self.history.record([sample], fingerprint, policies=policies, notify=provider is not None)
+            if provider:
+                pending_delivery.add(name)
+                ready.set()
+            if (self.auto and fingerprint and (initial or result.status != Status.OK)
+                    and (active is None or active.done())):
+                incident = Incident("monitor", "tv-guide", fingerprint, tuple(latest[key] for key in policies))
+                active = tasks.create_task(self.run(incident, fingerprint))
+            return states[name]
+
+        async with asyncio.TaskGroup() as tasks:
+            if provider:
+                tasks.create_task(deliver())
+            await scheduler.run(record)

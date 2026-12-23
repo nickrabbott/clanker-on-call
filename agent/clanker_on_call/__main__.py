@@ -5,23 +5,23 @@ import asyncio
 import json
 
 import logging
-import time
 
 from pydantic import TypeAdapter, PositiveInt
 
-from clanker_on_call.config import get_setting, load_checks
-from clanker_on_call.monitoring.checks.runner import run_check
+from clanker_on_call.config import get_setting, load_checks, load_schedule
+from clanker_on_call.monitoring.scheduler import Scheduler
 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     interval = TypeAdapter(PositiveInt).validate_python(get_setting("CHECK_INTERVAL", "3600"))
     checks = load_checks()
-    while True:
-        for check in checks:
-            result = run_check(check)
-            logging.info("%s %s", result.check, result.status.value)
-        time.sleep(interval)
+    schedules = {check.name: load_schedule(check.name, interval) for check in checks}
+
+    def record(result):
+        logging.info("%s %s", result.check, result.status.value)
+
+    asyncio.run(Scheduler(checks, schedules).run(record))
 
 
 def cli(argv=None):

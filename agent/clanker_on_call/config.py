@@ -13,6 +13,7 @@ from clanker_on_call.monitoring.checks.export import ExportCheck
 from clanker_on_call.monitoring.checks.guide import GuideCheck
 from clanker_on_call.monitoring.checks.health import HdHomerunProbe, JellyfinProbe
 from clanker_on_call.monitoring.checks.runner import Check
+from clanker_on_call.monitoring.scheduler import Schedule
 from clanker_on_call.services.hdhomerun import HdHomerunClient
 from clanker_on_call.services.jellyfin import JellyfinClient
 from clanker_on_call.services.vm import UbuntuMcpClient
@@ -28,6 +29,9 @@ from clanker_on_call.tools.xmltv import ExportLogsTool, XmltvCoverageTool, Xmltv
 
 
 DEFAULT_DAILY_RUNS = "20"
+CONFIRMATION_SECONDS = {
+    "jellyfin": 15, "hdhomerun": 15, "export": 30, "xmltv-file": 60, "jellyfin-guide": 60,
+}
 
 
 class SettingError(RuntimeError):
@@ -47,6 +51,22 @@ def get_setting(name: str, default: str | None = None) -> str:
     if value is None:
         raise SettingError(f"Must set {name} or {name}_FILE env variable")
     return value
+
+
+def load_schedule(name: str, fallback: float) -> Schedule:
+    suffix = name.upper().replace("-", "_")
+
+    def seconds(key, default):
+        value = get_setting(key, "")
+        if not value:
+            return default
+        if not value.isascii() or not value.isdigit() or len(value) > 9 or int(value) < 1:
+            raise SettingError(f"{key} must be positive whole seconds")
+        return int(value)
+
+    normal = seconds(f"CLANKER_INTERVAL_{suffix}", fallback)
+    confirmation = seconds("CLANKER_CONFIRMATION_INTERVAL", CONFIRMATION_SECONDS.get(name, normal))
+    return Schedule(normal, confirmation)
 
 
 def dashboard_url() -> str:

@@ -21,6 +21,11 @@ class History:
                 CREATE TABLE IF NOT EXISTS snapshots (
                     id INTEGER PRIMARY KEY, at REAL, checks TEXT, fingerprint TEXT);
                 CREATE INDEX IF NOT EXISTS snapshot_time ON snapshots(at);
+                CREATE TABLE IF NOT EXISTS check_samples (
+                    name TEXT NOT NULL, snapshot INTEGER NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE,
+                    PRIMARY KEY(name, snapshot)
+                );
+                CREATE INDEX IF NOT EXISTS by_snapshot ON check_samples(snapshot);
                 CREATE TABLE IF NOT EXISTS runs (
                     id TEXT PRIMARY KEY, at REAL, source TEXT, fingerprint TEXT,
                     summary TEXT, state TEXT, events TEXT DEFAULT '[]', report TEXT);
@@ -31,6 +36,11 @@ class History:
                 );
                 CREATE INDEX IF NOT EXISTS linked_runs ON incident_runs(incident_id);
             """)
+            # Older versions recorded full rounds without the per-check index.
+            if not db.execute("SELECT 1 FROM check_samples LIMIT 1").fetchone():
+                for row in db.execute("SELECT id,checks FROM snapshots ORDER BY id DESC LIMIT 24"):
+                    db.executemany("INSERT OR IGNORE INTO check_samples(name,snapshot) VALUES(?,?)",
+                                   [(sample["name"], row["id"]) for sample in json.loads(row["checks"])])
 
     @contextmanager
     def connect(self):
@@ -39,20 +49,38 @@ class History:
             db.execute("PRAGMA foreign_keys=ON")
             yield db
 
-    def record(self, checks: list[dict], fingerprint: str, *, policies=None, notify=False):
+    def record(self, checks: list[dict], fingerprint: str | None, *, policies=None, notify=False):
         now = time.time()
+        states = {}
         with self.connect() as db:
-            db.execute("INSERT INTO snapshots(at, checks, fingerprint) VALUES(?,?,?)",
-                       (now, json.dumps(checks), fingerprint))
+            snapshot = db.execute("INSERT INTO snapshots(at, checks, fingerprint) VALUES(?,?,?)",
+                                  (now, json.dumps(checks), fingerprint)).lastrowid
+            db.executemany("INSERT INTO check_samples(name,snapshot) VALUES(?,?)",
+                           [(sample["name"], snapshot) for sample in checks])
             if policies is not None:
                 if not notify:
                     db.execute("""UPDATE check_incidents SET pending=NULL, attempts=0
                                   WHERE pending IS NOT NULL OR (resolved IS NULL AND attempts>0)""")
                 for sample in checks:
-                    observe(db, sample, policies[sample["name"]], now, notify)
+                    name = sample["name"]
+                    states[name] = observe(db, sample, policies[name], now, notify)
             db.execute("DELETE FROM check_incidents WHERE resolved < ?", (now - self.days * 86400,))
             db.execute("DELETE FROM snapshots WHERE at < ?", (now - self.days * 86400,))
             db.execute("DELETE FROM runs WHERE at < ?", (time.time() - self.days * 86400,))
+        return states
+
+    def check_series(self, names):
+        """Read the latest 24 actual observations independently for each active check."""
+        with self.connect() as db:
+            series = {}
+            for name in names:
+                rows = db.execute("""
+                    SELECT at,checks FROM check_samples JOIN snapshots ON snapshot=id
+                    WHERE name=? ORDER BY snapshot DESC LIMIT 24
+                """, (name,))
+                series[name] = [{"at": row["at"], **sample} for row in rows
+                                for sample in json.loads(row["checks"]) if sample["name"] == name]
+            return series
 
     def incidents(self):
         """List all active checks and the twenty most recent recoveries."""

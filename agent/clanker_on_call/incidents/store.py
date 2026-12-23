@@ -38,7 +38,7 @@ def observe(db, sample: dict, policy: IncidentPolicy, now: float, notify: bool):
     result = Result(name, Status(sample["status"]), "")
     current = transition(previous, result, policy, datetime.fromtimestamp(now, UTC), new_id=uuid4())
     if current is previous:
-        return
+        return current.state if current else None
     if current is None:
         db.execute("DELETE FROM check_incidents WHERE id=?", (row["id"],))
         return
@@ -68,6 +68,7 @@ def observe(db, sample: dict, policy: IncidentPolicy, now: float, notify: bool):
         db.execute("""INSERT INTO incident_events(incident,at,event,detail,priority)
                       VALUES(?,?,?,?,?)""", (str(current.id), now,
                       f"{current.state.value} · {result.status.value}", detail, policy.priority.value))
+    return current.state
 
 
 def incident_summary(row):

@@ -6,8 +6,8 @@ The application must remain able to escalate even when inference fails.
 
 ## Running today
 
-Compose runs one ASGI app with an independent polling task. Each complete
-round is written to SQLite. Optional automatic investigations use a fingerprint
+Compose runs one ASGI app with an independent scheduler. Each fresh
+observation is written to SQLite. Optional automatic investigations use a fingerprint
 of failing and unknown checks. A manual CLI shares the same admission limit
 and history. Each accepted investigation creates one fresh provider session.
 Anthropic remains the default. The manual ChatGPT adapter replays Responses
@@ -71,7 +71,8 @@ Paths below are relative to `agent/clanker_on_call/`.
 | `tools/registry.py` | Tool protocol, schemas, read registry type, calls and observations |
 | `tools/dispatcher.py` | The single execution boundary for model-requested operations. |
 | `policies/permissions.py` | Explicit guide reads and deny-all policy. |
-| `runtime.py`, `history.py` | Monitoring scheduler, admission limit and SQLite history |
+| `runtime.py`, `history.py` | Monitoring coordination, admission limit and SQLite history |
+| `monitoring/scheduler.py` | Per-check timing, concurrency and adaptive confirmation intervals |
 | `web.py`, `dashboard.html`, `dashboard_access.py` | Incident and report views, manual launch authorization |
 | `notifications/` | The application supplies a title and body to a NotificationProvider. SlackWebhook delivers one message to its configured channel. |
 
@@ -80,6 +81,20 @@ Neither the model nor diagnostic tools choose
 destinations or send messages. Acceptance by Slack does not confirm phone
 delivery. Incident triggers, suppression and retries belong to the application.
 
+
+## Scheduling
+
+One scheduler owns one async task per check. Each worker runs its synchronous
+probe in a thread and returns to the event loop to persist a single fresh
+observation. The resulting incident state determines the next delay. Pending
+and recovering checks use a shorter confirmation interval. Sleeping uses
+monotonic time, while history uses UTC. Restarting starts fresh checks
+immediately and preserves incident streaks. Missed ticks never queue up.
+
+Only fresh samples advance incident state or wake notification retries for
+that check. Automatic investigation deduplication uses the latest known
+statuses in configured order. Until every check reports once after startup,
+the fingerprint is null so partial snapshots cannot reset deduplication.
 
 ## Check lifecycle
 
@@ -107,7 +122,7 @@ An interruption after Slack accepts a message but before SQLite records it
 can cause a duplicate. New openings supersede stale recovery retries.
 Resolved incidents follow history retention. Active ones survive restarts.
 Polling snapshots also follow `CLANKER_HISTORY_DAYS`. The dashboard reads
-24 recent rounds and lists all active and 20 recently resolved incidents.
+24 recent samples per check and lists all active and 20 recently resolved incidents.
 SQLite stores redacted check transitions and delivery outcomes separately
 from the rolling samples. Each incident UUID identifies a read-only page
 and JSON endpoint. Slack links use the configured HTTPS origin exclusively.

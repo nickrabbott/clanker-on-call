@@ -73,7 +73,7 @@ textarea{width:100%;resize:vertical;border-radius:8px;background:#0b1116;color:i
 <div id="monitor">
 <div id="hero"><div class="label" id="mode">TV guide · Read only</div>
 <h1 id="headline">Connecting…</h1><p class="muted" id="stamp"></p></div>
-<div class="row heading"><h2>Service checks</h2><small>Last 24 rounds · newest at right</small></div>
+<div class="row heading"><h2>Service checks</h2><small>Last 24 samples per check · newest at right</small></div>
 <div id="checks" class="grid"></div>
 <section><div class="row heading"><h2>Incidents</h2><small>Active and last 20 resolved</small></div>
 <div id="incidents" class="panel"></div></section>
@@ -288,23 +288,31 @@ $('launchForm').onsubmit=async event=>{
 }
 function render(data){
  showIncidents(data.incidents)
- const last=data.samples[0],checks=last?.checks||[]
- const stale=last&&data.now-last.at>data.interval+data.deadline+90
- const issues=checks.filter(c=>c.status!=='ok').length
+ const checks=data.cards
+ const overdue=c=>c.samples.length&&data.now-c.samples[0].at>c.interval+90
+ const stale=checks.some(overdue)
+ const waiting=!checks.length||checks.some(c=>!c.samples.length)
+ const issues=checks.filter(c=>c.samples.length&&c.samples[0].status!=='ok').length
  $('mode').textContent='TV guide · '+(data.auto?'Automatic investigation':'Monitoring only')
- $('headline').textContent=!last?'Waiting for first checks':stale?'Checks overdue':issues?issues+' check'+(issues>1?'s':'')+' need'+(issues===1?'s':'')+' attention':'All checks healthy'
- $('headline').className=stale||issues?'unknown':''
- $('stamp').textContent=last?'Checked '+relative(data.now-last.at)+' · '+date(last.at):'No observations recorded yet.'
+ $('headline').textContent=stale?'Checks overdue':issues?issues+' check'+(issues>1?'s':'')+' need'+(issues===1?'s':'')+' attention':waiting?'Waiting for first checks':'All checks healthy'
+ $('headline').className=stale||issues||waiting?'unknown':''
+ const lastCheck=Math.max(0,...checks.map(c=>c.samples[0]?.at||0))
+ $('stamp').textContent=lastCheck?'Latest check '+relative(data.now-lastCheck)+' · '+date(lastCheck):'No observations recorded yet.'
  $('checks').replaceChildren()
  for(const c of checks){
   const card=add($('checks'),'article','')
   const top=add(card,'div','','row')
   add(top,'h3',names[c.name]||c.name)
-  add(top,'b',c.status,c.status)
-  add(card,'p',c.detail)
+  const last=c.samples[0],status=overdue(c)?'overdue':last?.status||'waiting'
+  add(top,'b',status,last&&!overdue(c)?status:'unknown')
+  add(card,'p',last?.detail||'Awaiting first observation')
+  const interval=c.interval%60===0?c.interval/60+' min':c.interval+' s'
+  const stamp=add(card,'small',(last?'Checked '+relative(data.now-last.at)+' · ':'')+'Interval '+interval)
+  if(last)stamp.title=date(last.at)
+  stamp.style.marginBottom='10px'
   const strip=add(card,'div','','strip')
   for(let i=23;i>=0;i--){
-   const sample=data.samples[i],status=sample?.checks.find(v=>v.name===c.name)?.status
+   const sample=c.samples[i],status=sample?.status
    add(strip,'i','',status||'empty').title=status?date(sample.at)+' · '+status:'No sample'
   }
  }
