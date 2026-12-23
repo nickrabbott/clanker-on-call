@@ -177,7 +177,29 @@ to change the 30-day window (minimum one day). Cleanup runs during polling
 and investigation reservation. Each snapshot is capped at 2 KiB. Journal
 text is excluded. Older runs retain their original metadata only. Reports can contain sensitive information. Raw tool
 payloads and model conversations are not archived. Review recommendations
-yourself. No notification or remediation happens in v0.
+yourself. Monitoring and investigations do not automatically send alerts or remediate.
+
+## Test Slack delivery
+
+The local development CLI supports an explicit delivery test. The published
+v0.1.0 image predates this command. No changes to TrueNAS are required.
+
+1. Create a Slack app in your personal workspace and enable
+   [incoming webhooks](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/).
+   Add a webhook to the channel where you want to receive alerts.
+2. Save the URL alone in a private file outside Git. From `agent/` on macOS
+   use the following commands after copying the URL to your clipboard.
+
+```bash
+(umask 077 && mkdir -p ../secrets && set -C && pbpaste > ../secrets/slack_webhook_url)
+pbcopy < /dev/null
+SLACK_WEBHOOK_URL_FILE=../secrets/slack_webhook_url uv run --locked python -m clanker_on_call notify test
+```
+
+The file creation command refuses to overwrite an existing file. Treat the
+webhook URL as a password. The test sends one fixed message with no model
+call or service probes. Check Slack and your phone separately. A timeout
+can occur after delivery, so check the channel before retrying.
 
 ## Jellyfin investigation tools
 

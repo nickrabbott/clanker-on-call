@@ -39,7 +39,9 @@ export. Its shared token grants that permission even though the agent only
 requests reads. The dashboard starts empty
 and has no built-in authentication. Keep it behind your private ingress.
 Paid inference, export log access and automated investigation are off by
-default. The active agent has no remediation tools or outbound notifications.
+default. The agent has no remediation tools. The development CLI supports a
+[manual Slack delivery test](agent/README.md#test-slack-delivery). Automatic
+paging is disabled.
 
 ## Builds and releases
 

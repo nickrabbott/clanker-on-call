@@ -34,6 +34,8 @@ def cli(argv=None):
     manual.add_argument("summary")
     manual.add_argument("--guidance", default="", help="Trusted operator guidance only. Never paste alerts here.")
     commands.add_parser("doctor", help="Check configuration and perform read-only probes without inference")
+    notify = commands.add_parser("notify", help="Check outbound notification delivery")
+    notify.add_argument("action", choices=["test"])
     tools = commands.add_parser("tools", help="Inspect or run a read-only diagnostic")
     actions = tools.add_subparsers(dest="action", required=True)
     actions.add_parser("list", help="List enabled capabilities without contacting services")
@@ -49,6 +51,20 @@ def cli(argv=None):
     models = commands.add_parser("models", help="Discover ChatGPT plan models")
     models.add_argument("action", choices=["list"])
     args = parser.parse_args(argv)
+    if args.command == "notify":
+        from clanker_on_call.notifications import DeliveryError, send_test
+        from clanker_on_call.notifications.slack import SlackWebhook
+        import sys
+
+        # HTTP request logs include the secret webhook path.
+        logging.getLogger("httpx2").setLevel(logging.WARNING)
+        try:
+            asyncio.run(send_test(SlackWebhook(get_setting("SLACK_WEBHOOK_URL"))))
+        except DeliveryError as error:
+            print(str(error), file=sys.stderr)
+            return 1
+        print("Slack accepted the test message. Check the channel and phone notification.")
+        return 0
     if args.command == "auth" and args.action == "provision":
         from clanker_on_call.providers.provision import provision as provision_session
         return provision_session(args.host)

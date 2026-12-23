@@ -71,6 +71,12 @@ Paths below are relative to `agent/clanker_on_call/`.
 | `policies/permissions.py` | Explicit guide reads and deny-all policy. |
 | `runtime.py`, `history.py` | Monitoring scheduler, admission limit and SQLite history |
 | `web.py`, `dashboard.html` | Read-only dashboard and status endpoint |
+| `notifications/` | The application supplies a title and body to a NotificationProvider. SlackWebhook delivers one message to its configured channel. |
+
+Only the explicit `notify test` command invokes delivery today. It selects
+Slack at the CLI boundary. Neither the model nor diagnostic tools choose
+destinations or send messages. Acceptance by Slack does not confirm phone
+delivery. Incident triggers, suppression and retries belong to the application.
 
 
 ## One investigation

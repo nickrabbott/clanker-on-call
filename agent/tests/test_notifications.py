@@ -1,0 +1,69 @@
+import asyncio
+import json
+import logging
+from unittest.mock import patch
+
+import httpx2
+import pytest
+
+from clanker_on_call.__main__ import cli
+from clanker_on_call.config import SettingError
+from clanker_on_call.notifications import Notification, send_test
+from clanker_on_call.notifications.slack import SlackWebhook
+
+
+URL = "https://hooks.slack.com/services/" + "test/channel/private-token"
+
+
+def test_provider_is_replaceable():
+    messages = []
+
+    class Recorder:
+        async def send(self, notification: Notification) -> None:
+            messages.append(notification)
+
+    asyncio.run(send_test(Recorder()))
+    assert len(messages) == 1
+    assert "Test notification" in messages[0].title
+
+
+@pytest.mark.parametrize("url", [
+    "http://hooks.slack.com/services/team/channel/token",
+    "https://hooks.slack.com.example.com/services/team/channel/token",
+    URL + "?other=1",
+])
+def test_invalid_webhook(url):
+    with pytest.raises(SettingError) as error:
+        SlackWebhook(url)
+    assert url not in str(error.value)
+
+
+@pytest.mark.parametrize("status,body,exit_code", [
+    (200, "ok", 0), (200, "private-token", 1), (302, "", 1), (429, "", 1),
+    (500, "private-token", 1), (None, "", 1),
+])
+def test_slack_delivery(status, body, exit_code, tmp_path, monkeypatch, capsys, caplog):
+    secret = tmp_path / "webhook"
+    secret.write_text(URL + "\n")
+    monkeypatch.setenv("SLACK_WEBHOOK_URL_FILE", str(secret))
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "unused")
+    requests = []
+
+    def handle(request):
+        requests.append(request)
+        if status is None:
+            raise httpx2.ReadTimeout(URL)
+        return httpx2.Response(status, text=body, headers={"Location": "https://example.org"})
+
+    client = httpx2.AsyncClient
+    with caplog.at_level(logging.INFO), patch.object(
+        httpx2, "AsyncClient", lambda **kw: client(transport=httpx2.MockTransport(handle), **kw)
+    ):
+        assert cli(["notify", "test"]) == exit_code
+    assert len(requests) == 1
+    assert requests[0].method == "POST" and str(requests[0].url) == URL
+    data = json.loads(requests[0].content)
+    assert "Test notification" in data["text"]
+    assert "channel" not in data and "private-token" not in data["text"]
+    out = capsys.readouterr()
+    assert "private-token" not in out.err + out.out + caplog.text
