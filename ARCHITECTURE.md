@@ -58,7 +58,7 @@ Paths below are relative to `agent/clanker_on_call/`.
 | --- | --- |
 | `__main__.py`, `config.py` | Current polling entry point, environment settings, check wiring and validated limits |
 | `monitoring/checks/` | Existing synchronous Check protocol, runner, health, export and guide checks |
-| `services/` | Jellyfin HTTP and XMLTV readers, Ubuntu MCP reads. Keep protocol details here. |
+| `services/` | Jellyfin and optional HDHomeRun discovery reads over HTTP, XMLTV reader and Ubuntu MCP reads. Keep protocol details here. |
 | `incidents/models.py` | Stable incident identity, timestamps, initial check evidence and application-owned state |
 | `agent/models.py` | Model session protocol, context, turn, report and investigation outcome contracts |
 | `agent/context.py`, `prompts/oncall.md` | Bounded incident context and trusted instructions |

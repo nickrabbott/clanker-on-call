@@ -12,10 +12,19 @@ When unset, the flag defaults to true for existing deployments. Set
 `XMLTV_PATH` to the live file when enabled. For Compose without a share,
 disable the flag and leave `XMLTV_DATASET` empty to mount an empty volume.
 
+Set `HDHOMERUN_IP` to the tuner's LAN IPv4 address to enable polling,
+`doctor` and the `get_hdhomerun_health` investigation tool. Leave it blank
+to disable all three for this device. The check reads HTTP `/discover.json`
+with a five-second socket timeout and a 1 MiB limit. A valid device ID confirms reachability.
+A positive reported tuner count passes, zero fails and inconclusive probes
+yield UNKNOWN. Device credentials and identifiers are never returned.
+This check cannot establish signal quality, playback or guide freshness.
+
 ```bash
 uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call tools list
 uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call doctor
 uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call tools run get_export_status
+uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call tools run get_hdhomerun_health
 uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call tools run get_jellyfin_health
 ```
 

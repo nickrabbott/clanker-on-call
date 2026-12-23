@@ -32,6 +32,7 @@ class GuideReads:
 
     names = frozenset({
         "get_jellyfin_health", "get_jellyfin_guide_coverage", "get_jellyfin_refresh_status",
+        "get_hdhomerun_health",
         "get_xmltv_coverage", "get_export_status", "get_export_logs",
     })
 

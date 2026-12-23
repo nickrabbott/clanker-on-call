@@ -3,17 +3,20 @@
 import os
 from collections.abc import Callable
 from functools import cache
+from ipaddress import IPv4Address
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, PositiveInt
 
 from clanker_on_call.monitoring.checks.export import ExportCheck
 from clanker_on_call.monitoring.checks.guide import GuideCheck
-from clanker_on_call.monitoring.checks.health import JellyfinProbe
+from clanker_on_call.monitoring.checks.health import HdHomerunProbe, JellyfinProbe
 from clanker_on_call.monitoring.checks.runner import Check
+from clanker_on_call.services.hdhomerun import HdHomerunClient
 from clanker_on_call.services.jellyfin import JellyfinClient
 from clanker_on_call.services.vm import UbuntuMcpClient
 from clanker_on_call.services.xmltv import XMLTVFile
+from clanker_on_call.tools.hdhomerun import HdHomerunHealthTool
 from clanker_on_call.tools.jellyfin import (
     JellyfinGuideCoverageTool,
     JellyfinHealthTool,
@@ -51,6 +54,15 @@ def load_jellyfin() -> JellyfinClient:
     )
 
 
+def load_hdhomerun() -> HdHomerunClient | None:
+    if not (ip := get_setting("HDHOMERUN_IP", "")):
+        return None
+    try:
+        return HdHomerunClient(str(IPv4Address(ip)))
+    except ValueError:
+        raise SettingError("HDHOMERUN_IP must be an IPv4 address") from None
+
+
 def load_vm() -> UbuntuMcpClient:
     return UbuntuMcpClient(get_setting("VM_MCP_URL"), get_setting("VM_MCP_TOKEN"))
 
@@ -79,6 +91,8 @@ def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
         JellyfinRefreshStatusTool.spec: lambda: JellyfinRefreshStatusTool(jellyfin()),
         XmltvStatus.spec: lambda: XmltvStatus(vm()),
     }
+    if tuner := load_hdhomerun():
+        factories[HdHomerunHealthTool.spec] = lambda: HdHomerunHealthTool(tuner)
     if include_xmltv():
         factories[XmltvCoverageTool.spec] = lambda: XmltvCoverageTool(
             XMLTVFile(get_setting("XMLTV_PATH")), tuple(load_guide_channels())
@@ -108,6 +122,8 @@ def load_checks() -> list[Check]:
         JellyfinProbe(jellyfin),
         ExportCheck("export", load_vm()),
     ]
+    if tuner := load_hdhomerun():
+        checks.append(HdHomerunProbe(tuner))
     if include_xmltv():
         xmltv = XMLTVFile(get_setting("XMLTV_PATH"))
         checks.append(GuideCheck("xmltv-file", xmltv, channels, min_days))

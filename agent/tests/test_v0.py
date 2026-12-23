@@ -156,6 +156,7 @@ def test_real_catalog_uses_local_guide_and_no_writes(monkeypatch, tmp_path):
     guide = tmp_path / "guide.xml"
     guide.write_text('<tv><channel id="x"><lcn>24.1</lcn></channel></tv>')
     for name, value in {"GUIDE_CHANNELS": "24.1", "XMLTV_PATH": str(guide),
+                        "HDHOMERUN_IP": "192.0.2.1",
                         "JELLYFIN_API_HOST": "unused", "JELLYFIN_API_KEY": "test",
                         "VM_MCP_URL": "http://unused", "VM_MCP_TOKEN": "test",
                         "CLANKER_INCLUDE_LOGS": "false"}.items():

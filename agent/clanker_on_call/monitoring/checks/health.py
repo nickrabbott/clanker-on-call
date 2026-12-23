@@ -1,5 +1,20 @@
 """Check that a service is up."""
 
+from clanker_on_call.services.hdhomerun import HdHomerunClient
+
+
+class HdHomerunProbe:
+    name = "hdhomerun"
+
+    def __init__(self, client: HdHomerunClient):
+        self.client = client
+
+    def check(self) -> tuple[bool, str]:
+        evidence = self.client.probe_health()
+        if evidence["healthy"] is None:
+            raise RuntimeError(evidence["error"])
+        return evidence["healthy"], f"{evidence['tuner_count']} tuners reported · {evidence['duration_ms']} ms"
+
 
 class JellyfinProbe:
     """Distinguish inconclusive HTTP or network failures from reported ill health."""

@@ -37,8 +37,9 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
     if not isinstance(data, dict):
         return False, "Unexpected response"
     status = data.get("status_code")
+    service = "HDHomeRun" if name == "get_hdhomerun_health" else "Jellyfin"
     if data.get("error"):
-        if type(status) is int:
+        if type(status) is int and status != 200:
             return False, f"HTTP {status}"
         if data.get("code") == "mcp_read" and re.fullmatch(
             r"MCP (HTTP [0-9]{3}|connection failed|timed out|initialization or read failed)", str(data["error"])
@@ -49,9 +50,11 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
             "xmltv_denied": "Check XMLTV read permissions",
             "xmltv_invalid": "Check XMLTV format and GUIDE_CHANNELS",
             "guide_invalid": "Check Jellyfin channel mapping and GUIDE_CHANNELS",
-            "service_timeout_error": "Jellyfin request timed out",
-            "service_connection_error": "Jellyfin connection failed",
+            "service_timeout_error": f"{service} request timed out",
+            "service_connection_error": f"{service} connection failed",
         }.get(data.get("code"), "Service read failed (check connectivity and permissions)")
+    if name == "get_hdhomerun_health":
+        return data.get("healthy") is True, f"{data['tuner_count']} tuners reported"
     if name == "get_jellyfin_health":
         return data.get("healthy") is True, f"HTTP {status}" if type(status) is int else "No HTTP status"
     if name == "get_jellyfin_refresh_status":

@@ -34,6 +34,7 @@ services:
       JELLYFIN_API_PORT: ${JELLYFIN_PORT:-8096}
       JELLYFIN_API_KEY_FILE: /run/secrets/jellyfin_api_key
       GUIDE_MIN_DAYS: ${GUIDE_MIN_DAYS:-1}
+      HDHOMERUN_IP: ${HDHOMERUN_IP:-}
       GUIDE_CHANNELS: ${GUIDE_CHANNELS:?}
       XMLTV_PATH: /xmltv/xmltv.xml
       VM_MCP_URL: http://${VM_IP:?}:${MCP_PORT:-8765}/mcp
