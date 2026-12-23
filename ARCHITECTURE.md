@@ -60,6 +60,8 @@ Paths below are relative to `agent/clanker_on_call/`.
 | `monitoring/checks/` | Existing synchronous Check protocol, runner, health, export and guide checks |
 | `services/` | Jellyfin and optional HDHomeRun discovery reads over HTTP, XMLTV reader and Ubuntu MCP reads. Keep protocol details here. |
 | `incidents/models.py` | Stable incident identity, timestamps, initial check evidence and application-owned state |
+| `incidents/policy.py` | Resolve low, medium or high criticality into validated per-check thresholds. |
+| `incidents/lifecycle.py` | Pure check incident transitions. Polling integration is pending. |
 | `agent/models.py` | Model session protocol, context, turn, report and investigation outcome contracts |
 | `agent/context.py`, `prompts/oncall.md` | Bounded incident context and trusted instructions |
 | `agent/loop.py` | Read-only investigation. Owns cumulative budgets and model/tool iteration. |
@@ -78,6 +80,25 @@ Slack at the CLI boundary. Neither the model nor diagnostic tools choose
 destinations or send messages. Acceptance by Slack does not confirm phone
 delivery. Incident triggers, suppression and retries belong to the application.
 
+
+## Check lifecycle (offline only)
+
+An `Incident` is the current input to a single investigation. A `CheckIncident`
+tracks one check across samples. The caller provides the UUID and observation
+time. An unsuccessful check begins pending. A healthy sample clears a pending
+problem. After opening, consecutive healthy samples confirm resolution.
+Failure or lost visibility during recovery returns the same incident to open.
+
+| Criticality | Failures | Unknowns | Any consecutive non-OK | Healthy to resolve |
+| --- | ---: | ---: | ---: | ---: |
+| Low | 4 | 6 | 8 | 2 |
+| Medium (default) | 3 | 4 | 6 | 2 |
+| High | 2 | 3 | 4 | 2 |
+
+Specific streaks take precedence over the mixed fallback. The opening reason
+records the original evidence. The latest status can change independently.
+Investigation and escalation are separate decisions. These rules have no
+effect on live polling until persistence and coordination are wired in.
 
 ## One investigation
 
