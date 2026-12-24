@@ -30,15 +30,18 @@ def cli(argv=None):
     serve = commands.add_parser("serve", help="Poll and serve the private dashboard")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8080)
-    serve.add_argument("--no-notify", action="store_true", help="Disable Slack delivery for this server process")
     manual = commands.add_parser("investigate", help="Run one provider-backed read-only investigation")
     manual.add_argument("summary")
     manual.add_argument("--incident-id", help="Link the investigation to an existing incident UUID")
-    manual.add_argument("--no-notify", action="store_true", help="Skip the Slack completion message")
     manual.add_argument("--guidance", default="", help="Trusted operator guidance only. Never paste alerts here.")
     commands.add_parser("doctor", help="Check configuration and perform read-only probes without inference")
     notify = commands.add_parser("notify", help="Check outbound notification delivery")
     notify.add_argument("action", choices=["test"])
+    for command in (serve, manual, notify):
+        delivery = command.add_mutually_exclusive_group()
+        delivery.add_argument("--beta", action="store_true", help="Use only the beta Slack webhook")
+        if command is not notify:
+            delivery.add_argument("--no-notify", action="store_true", help="Disable Slack delivery")
     tools = commands.add_parser("tools", help="Inspect or run a read-only diagnostic")
     actions = tools.add_subparsers(dest="action", required=True)
     actions.add_parser("list", help="List enabled capabilities without contacting services")
@@ -54,6 +57,7 @@ def cli(argv=None):
     models = commands.add_parser("models", help="Discover ChatGPT plan models")
     models.add_argument("action", choices=["list"])
     args = parser.parse_args(argv)
+    webhook = "BETA_SLACK_WEBHOOK_URL" if getattr(args, "beta", False) else "SLACK_WEBHOOK_URL"
     if args.command == "notify":
         from clanker_on_call.notifications import DeliveryError, send_test
         from clanker_on_call.notifications.slack import SlackWebhook
@@ -62,7 +66,7 @@ def cli(argv=None):
         # HTTP request logs include the secret webhook path.
         logging.getLogger("httpx2").setLevel(logging.WARNING)
         try:
-            asyncio.run(send_test(SlackWebhook(get_setting("SLACK_WEBHOOK_URL"))))
+            asyncio.run(send_test(SlackWebhook(get_setting(webhook))))
         except DeliveryError as error:
             print(str(error), file=sys.stderr)
             return 1
@@ -88,6 +92,9 @@ def cli(argv=None):
     logging.getLogger("httpx2").setLevel(logging.WARNING)
     runtime = Runtime()
     runtime.suppress_notifications = args.no_notify
+    runtime.webhook_setting = webhook
+    if args.beta:
+        runtime.notification_provider()  # Validate enabled delivery before starting a run.
     if args.command == "investigate":
         result = asyncio.run(runtime.run(Incident("manual", "tv-guide", args.summary),
                                          guidance=args.guidance, incident_id=args.incident_id))

@@ -50,6 +50,13 @@ dt{color:var(--dim);text-transform:capitalize}dd{margin:0;text-align:right}
 @media(max-width:880px){.body{grid-template-columns:minmax(0,1fr);gap:10px}}
 @media(max-width:640px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}select{width:100%;font-size:16px}.title h3{font-size:18px}.step{padding-left:13px}summary.row{gap:5px}.strip{gap:3px}}
 a{color:var(--mint);text-underline-offset:4px}
+article:has(.check-links){position:relative}
+article:has(.check-links):is(:hover,:focus-within){border-color:var(--mint)}
+.check-links{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:12px;font-size:13px}
+.check-links a{padding:6px 0}
+.check-links a:first-child::after{content:"";position:absolute;inset:0;border-radius:14px}
+.check-links a+a{position:relative}
+.check-links a:first-child:focus-visible::after{outline:2px solid var(--mint)}
 .incident{padding:13px 0;text-decoration:none;color:inherit;flex-wrap:wrap}
 .incident+.incident{border-top:1px solid var(--edge)}
 .incident:hover strong{color:var(--mint);text-decoration:underline}
@@ -288,6 +295,7 @@ $('launchForm').onsubmit=async event=>{
 }
 function render(data){
  showIncidents(data.incidents)
+ const active=new Map(data.incidents.filter(i=>i.state!=='resolved').map(i=>[i.check,i]))
  const checks=data.cards
  const overdue=c=>c.samples.length&&data.now-c.samples[0].at>c.interval+90
  const stale=checks.some(overdue)
@@ -314,6 +322,19 @@ function render(data){
   for(let i=23;i>=0;i--){
    const sample=c.samples[i],status=sample?.status
    add(strip,'i','',status||'empty').title=status?date(sample.at)+' · '+status:'No sample'
+  }
+  const incident=active.get(c.name)
+  if(incident){
+   const links=add(card,'div','','check-links')
+   const check=names[c.name]||c.name
+   const link=add(links,'a',incident.state[0].toUpperCase()+incident.state.slice(1)+' incident →')
+   link.href='/incidents/'+incident.id
+   link.setAttribute('aria-label',check+' · '+incident.state+' incident')
+   if(incident.latest_run_id){
+    const latest=add(links,'a','Latest investigation →')
+    latest.href='/investigations/'+incident.latest_run_id
+    latest.setAttribute('aria-label',check+' · latest investigation')
+   }
   }
  }
  const pick=$('pick'),old=pick.value,latest=runs[0]?.id

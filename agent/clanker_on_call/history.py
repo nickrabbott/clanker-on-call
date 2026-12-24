@@ -85,9 +85,16 @@ class History:
     def incidents(self):
         """List all active checks and the twenty most recent recoveries."""
         with self.connect() as db:
-            active = db.execute("SELECT payload FROM check_incidents WHERE resolved IS NULL ORDER BY rowid DESC")
+            active = db.execute("""
+                SELECT c.payload, (
+                    SELECT r.id FROM incident_runs link JOIN runs r ON r.id=link.run_id
+                    WHERE link.incident_id=c.id ORDER BY r.at DESC, r.rowid DESC LIMIT 1
+                ) AS latest_run_id
+                FROM check_incidents c WHERE c.resolved IS NULL ORDER BY c.rowid DESC
+            """)
             recent = db.execute("SELECT payload FROM check_incidents WHERE resolved IS NOT NULL ORDER BY resolved DESC LIMIT 20")
-            return [incident_summary(row) for rows in (active, recent) for row in rows]
+            current = [{**incident_summary(row), "latest_run_id": row["latest_run_id"]} for row in active]
+            return current + [incident_summary(row) for row in recent]
 
     def incident(self, identifier):
         with self.connect() as db:
@@ -98,9 +105,22 @@ class History:
             events = db.execute("""SELECT at,event,detail,priority FROM incident_events
                                    WHERE incident=? ORDER BY id""", (identifier,))
             runs = db.execute("""SELECT id,at,state FROM runs JOIN incident_runs ON runs.id=run_id
-                                 WHERE incident_id=? ORDER BY at DESC""", (identifier,))
+                                 WHERE incident_id=? ORDER BY at DESC, runs.rowid DESC""", (identifier,))
             return {**incident_summary(row), "events": [dict(event) for event in events],
                     "runs": [dict(run) for run in runs]}
+
+    def reserve_open(self, incident, daily_limit, deadline) -> str | None:
+        """Claim at most one automatic attempt per confirmed incident."""
+        with self.connect() as db:
+            row = db.execute("SELECT id FROM check_incidents WHERE name=? AND resolved IS NULL",
+                             (incident.resource,)).fetchone()
+        if row:
+            identifier = row["id"]
+            blocked = self.reserve(incident, identifier, daily_limit, deadline,
+                                   incident_id=identifier, request_id=f"monitor:{identifier}")
+            if not blocked:
+                return identifier
+        return None
 
     def reserve(self, incident, fingerprint: str, daily_limit: int, deadline: int, *,
                 incident_id=None, request_id=None) -> str | None:
@@ -112,13 +132,15 @@ class History:
                 row = db.execute("SELECT payload FROM check_incidents WHERE id=?", (incident_id,)).fetchone()
                 if not row or not incident_summary(row)["opened_at"]:
                     return "incident unavailable"
+                if incident.source == "monitor" and incident_summary(row)["state"] != "open":
+                    return "incident unavailable"
                 if db.execute("SELECT 1 FROM incident_runs WHERE request_id=?", (request_id,)).fetchone():
                     return "duplicate"
             db.execute("UPDATE runs SET state='interrupted' WHERE state='running' AND at < ?",
                        (now - deadline - 60,))
             if db.execute("SELECT 1 FROM runs WHERE state='running'").fetchone():
                 return "busy"
-            if incident.source == "monitor":
+            if incident.source == "monitor" and not incident_id:
                 previous = db.execute(
                     "SELECT * FROM runs WHERE source='monitor' ORDER BY at DESC LIMIT 1"
                 ).fetchone()

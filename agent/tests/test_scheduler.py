@@ -94,7 +94,7 @@ def test_faster_polls_never_confirm_slow_incident_or_reset_fingerprint(tmp_path,
     runtime.auto = True
     runtime.service_secrets = ()
     runtime.suppress_notifications = True
-    runtime.run = AsyncMock()
+    runtime.finish_reserved = AsyncMock()
     runtime.checks = [
         SimpleNamespace(name="fast", check=lambda: (True, "healthy")),
         SimpleNamespace(name="slow", check=lambda: (False, "down")),
@@ -111,8 +111,7 @@ def test_faster_polls_never_confirm_slow_incident_or_reset_fingerprint(tmp_path,
             worker.cancel()
 
     asyncio.run(run())
-    runtime.run.assert_awaited_once()
-    assert runtime.run.await_args.args[1] == "slow failing"
+    runtime.finish_reserved.assert_not_awaited()
     assert runtime.history.incidents()[0]["streak"] == 1
     with runtime.history.connect() as db:
         rows = db.execute("SELECT fingerprint FROM snapshots ORDER BY id").fetchall()
@@ -151,3 +150,53 @@ def test_previous_rounds_are_indexed_once_and_expire(tmp_path):
         db.execute("UPDATE snapshots SET at=0")
     history.record([], "")
     assert history.check_series(["fast", "slow"]) == {"fast": [], "slow": []}
+
+
+def test_auto_chatgpt_links_once_across_restart_and_rearms_after_recovery(tmp_path, monkeypatch):
+    from clanker_on_call.providers import chatgpt
+
+    monkeypatch.setenv("MODEL_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_MODEL", "test")
+    monkeypatch.setenv("CLANKER_AUTO", "true")
+    monkeypatch.setenv("CLANKER_DATA", str(tmp_path))
+    monkeypatch.setenv("CLANKER_PRIORITY_TRUENAS", "high")
+    monkeypatch.setenv("JELLYFIN_API_KEY", "fake")
+    monkeypatch.setenv("VM_MCP_TOKEN", "fake")
+    checks = [SimpleNamespace(name="truenas")]
+    samples = ["failing", "failing", "failing"]
+
+    async def poll(self, record):
+        from clanker_on_call.monitoring.checks.runner import Result, Status
+        for status in samples:
+            record(Result("truenas", Status(status), "sample"))
+
+    monkeypatch.setattr(Scheduler, "run", poll)
+    with patch("clanker_on_call.runtime.load_checks", return_value=checks), \
+         patch("clanker_on_call.runtime.investigation_tools", return_value={}), \
+         patch.object(chatgpt, "access_token", side_effect=chatgpt.AuthError("private")) as auth:
+        for _ in range(2):
+            runtime = Runtime()
+            runtime.suppress_notifications = True
+            asyncio.run(runtime.poll())
+        auth.assert_called_once()
+        incident = runtime.history.incidents()[0]
+        runs = runtime.history.incident(incident["id"])["runs"]
+        assert len(runs) == 1 and runs[0]["state"] == "error"
+        samples[:] = ["ok", "ok", "failing", "failing"]
+        from clanker_on_call.agent.models import Outcome, Report, StopReason, Turn
+        from clanker_on_call.tools.registry import ToolCall, ToolSpec
+
+        auth.side_effect = None
+        auth.return_value = "fake-token"
+        name = "get_truenas_health"
+        runtime.tools = {name: SimpleNamespace(spec=ToolSpec(name, "health"),
+                                               execute=AsyncMock(return_value={"healthy": False}))}
+        report = Report(summary="System booting", evidence_ids=["read"])
+        turns = [Turn((ToolCall("read", name, {}),), 10, 10),
+                 Turn(Outcome(StopReason.COMPLETED, report), 10, 10)]
+        with patch("clanker_on_call.providers.openai.OpenAIModel.generate", side_effect=turns):
+            asyncio.run(runtime.poll())
+        assert auth.call_count == 2
+        reopened = runtime.history.incidents()[0]
+        assert reopened["id"] != incident["id"]
+        assert runtime.history.incident(reopened["id"])["runs"][0]["state"] == "completed"

@@ -98,3 +98,34 @@ def test_retention_and_upgrade(tmp_path):
     assert history.incident(identifier) is None
     with history.connect() as db:
         assert db.execute("SELECT count(*) FROM incident_events").fetchone()[0] == 0
+
+
+def test_active_card_links_only_current_incident_latest_run(tmp_path):
+    from clanker_on_call.incidents.models import Incident
+
+    history = History(tmp_path)
+    record(history, "failing")
+    pending = history.incidents()[0]
+    assert pending["latest_run_id"] is None
+    record(history, "failing")
+
+    def start(identifier):
+        run = Incident("manual", "export", "test")
+        assert history.reserve(run, "", 30, 60, incident_id=identifier) is None
+        return run
+
+    for _ in range(2):
+        run = start(pending["id"])
+        assert history.incidents()[0]["latest_run_id"] == str(run.id)
+        history.update(run, [], "completed")
+    for _ in range(21):
+        other = start(None)
+        history.update(other, [], "completed")
+    assert history.incidents()[0]["latest_run_id"] == str(run.id)
+    record(history, "ok")
+    assert history.incidents()[0]["latest_run_id"] == str(run.id)
+    record(history, "ok", "failing")
+    current, resolved = history.incidents()
+    assert current["id"] != resolved["id"]
+    assert current["latest_run_id"] is None
+    assert "latest_run_id" not in resolved

@@ -7,10 +7,10 @@ The application must remain able to escalate even when inference fails.
 ## Running today
 
 Compose runs one ASGI app with an independent scheduler. Each fresh
-observation is written to SQLite. Optional automatic investigations use a fingerprint
-of failing and unknown checks. A manual CLI shares the same admission limit
+observation is written to SQLite. Optional automatic investigations use the confirmed
+incident ID. A manual CLI shares the same admission limit
 and history. Each accepted investigation creates one fresh provider session.
-Anthropic remains the default. The manual ChatGPT adapter replays Responses
+Anthropic remains the default. The ChatGPT adapter replays Responses
 items and correlated tool outputs in memory. Both providers pass proposed
 actions to the same policy and dispatcher. OAuth credentials live separately
 from SQLite and never enter the model context. The ChatGPT preview only
@@ -66,7 +66,7 @@ Paths below are relative to `agent/clanker_on_call/`.
 | `agent/context.py`, `prompts/oncall.md` | Bounded incident context and trusted instructions |
 | `agent/loop.py` | Read-only investigation. Owns cumulative budgets and model/tool iteration. |
 | `providers/provision.py` | Operator-only SSH provisioning for a separate NAS session. Never registered as an agent tool. |
-| `providers/chatgpt.py`, `providers/openai.py` | Local ChatGPT plan sign-in, session renewal and manual Responses API investigations |
+| `providers/chatgpt.py`, `providers/openai.py` | Local ChatGPT plan sign-in, session renewal and Responses API investigations |
 | `providers/anthropic.py` | Session adapter for SDK-specific messages, tool schemas, stop reasons and token accounting |
 | `tools/registry.py` | Tool protocol, schemas, read registry type, calls and observations |
 | `tools/dispatcher.py` | The single execution boundary for model-requested operations. |
@@ -92,9 +92,8 @@ monotonic time, while history uses UTC. Restarting starts fresh checks
 immediately and preserves incident streaks. Missed ticks never queue up.
 
 Only fresh samples advance incident state or wake notification retries for
-that check. Automatic investigation deduplication uses the latest known
-statuses in configured order. Until every check reports once after startup,
-the fingerprint is null so partial snapshots cannot reset deduplication.
+that check. The snapshot fingerprint summarizes observed failures only after
+every check reports once. Automatic admission is independent of this summary.
 
 ## Check lifecycle
 
@@ -112,8 +111,12 @@ Failure or lost visibility during recovery returns the same incident to open.
 
 Specific streaks take precedence over the mixed fallback. The opening reason
 records the original evidence. The latest status can change independently.
-Investigation and escalation are separate decisions. The existing automatic
-investigation fingerprint still uses raw failing and unknown samples.
+Investigation and escalation are separate decisions. With automation enabled,
+a fresh open observation can reserve a linked run using a unique request ID
+derived from the incident ID. The reservation precedes provider sign-in.
+Busy and quota-blocked incidents remain eligible on later open samples.
+An accepted attempt, including an authentication error, suppresses repeats
+while its reservation is retained. Manual retries remain available.
 
 One server poller writes each snapshot, lifecycle and pending Slack event in
 one SQLite transaction. A separate task claims delivery attempts before doing
@@ -195,6 +198,9 @@ domain, so complete NAS loss needs independent monitoring.
 Defer queues, historical retrieval, webhook servers and remediation executors
 until a milestone needs them. SQLite under /data stores checks and reports.
 Store verified facts separately from model hypotheses and approved runbooks.
+
+Service cards link by check to the active incident. SQLite selects its newest
+linked investigation independently of the dashboard’s 20 most recent runs.
 
 ## Investigation timeline
 

@@ -13,7 +13,7 @@ from clanker_on_call.notifications import DeliveryError, Notification
 class SlackWebhook:
     def __init__(self, url: str):
         if not re.fullmatch(r"https://hooks\.slack\.com/services/[\w-]+/[\w-]+/[\w-]+", url, re.ASCII):
-            raise SettingError("Expected a Slack incoming webhook in SLACK_WEBHOOK_URL.")
+            raise SettingError("Expected a valid Slack incoming webhook URL for the selected channel.")
         self._url = url
 
     async def send(self, notification: Notification) -> None:

@@ -81,8 +81,8 @@ Investigations send the incident and selected diagnostic observations to OpenAI
 and consume [shared plan usage](https://chatgpt.com/settings/usage). The
 [preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
 rejects a request-side output cap. A turn can exceed the configured allowance.
-Clanker checks reported usage before acting on that turn. No API fallback
-or automatic investigations are enabled for this provider.
+Clanker checks reported usage before acting on that turn. There is no API fallback.
+Automatic runs consume the same shared plan usage as manual investigations.
 
 The private directory `~/.clanker-on-call` stores renewable credentials in a
 plaintext mode-600 file. Keep it outside project and shared storage. If setting
@@ -168,10 +168,14 @@ python -m clanker_on_call investigate "Check the guide pipeline and identify any
 
 The dashboard will display the run, tool IDs, elapsed times, usage and cited
 report. The CLI returns a nonzero exit status for an incomplete or skipped run.
-Viewing the dashboard never starts an investigation. Setting CLANKER_AUTO=true
-enables automatic investigation on a failing or unknown check. A completed
-run suppresses repeats of the same failing check/status combination until a
-different round occurs. Incomplete runs can retry after an hour. The default
+Viewing the dashboard never starts an investigation. Set `CLANKER_AUTO=true`
+to enable automatic investigations for ChatGPT or Anthropic. Each check must
+reach its configured incident threshold first. An existing open incident can
+trigger on its next open sample. Busy or quota-blocked checks retry admission
+on later open samples. One automatic attempt per incident is recorded across
+restarts within history retention. Retry failed runs manually. Recovery and a
+new opening create a new incident. `--no-notify` only suppresses notifications.
+The default
 limit of 20 starts per rolling 24 hours includes manual and failed runs.
 Set `CLANKER_DAILY_RUNS` to override it for the whole instance.
 It limits usage, not dollars. Set an independent provider budget before enabling
@@ -190,6 +194,16 @@ and investigation reservation. Each snapshot is capped at 2 KiB. Journal
 text is excluded. Older runs retain their original metadata only. Reports can contain sensitive information. Raw tool
 payloads and model conversations are not archived. Review recommendations
 yourself. Remediation is disabled.
+
+## Beta Slack routing
+
+Set `BETA_SLACK_WEBHOOK_URL_FILE=../secrets/slack_webhook_beta` in dev.env.
+Use `notify test --beta`, `serve --beta` or `investigate "Check the guide" --beta`.
+The flag selects the beta webhook for the process, including dashboard launches.
+It never falls back to the default webhook. Test messages always send explicitly.
+For incident and completion notifications set `CLANKER_SLACK_ALERTS=true`.
+Leave the production webhook unset locally to avoid accidental delivery.
+The flag does not isolate history, change links or enable automatic investigations.
 
 ## Test Slack delivery
 
@@ -278,6 +292,11 @@ Timeouts or restarts can produce duplicate messages. Alert thresholds do
 not change the separate automatic investigation setting.
 
 ### Incident pages and Slack links
+
+Select a service card with a pending, open or recovering incident to see its
+timeline. The separate **Latest investigation** link opens the newest run
+for that incident, including a run in progress. Both links disappear on resolution.
+
 
 Set `CLANKER_DASHBOARD_URL` to the external HTTPS origin, for example
 `https://incidents.example.org`. Omit paths, credentials and query strings.

@@ -18,7 +18,7 @@ from clanker_on_call.config import (
     investigation_tools, load_checks, load_schedule, model_provider,
 )
 from clanker_on_call.history import History
-from clanker_on_call.incidents.models import Incident
+from clanker_on_call.incidents.models import Incident, IncidentState
 from clanker_on_call.incidents.policy import resolve_policy
 from clanker_on_call.notifications import NotificationProvider
 from clanker_on_call.notifications.messages import investigation_notice
@@ -37,6 +37,7 @@ def positive(key, default):
 
 class Runtime:
     suppress_notifications = False
+    webhook_setting = "SLACK_WEBHOOK_URL"
 
     def __init__(self):
         self.history = History(get_setting("CLANKER_DATA", "./data"), positive("CLANKER_HISTORY_DAYS", "30"))
@@ -51,7 +52,10 @@ class Runtime:
         self.tools = investigation_tools()
         self.provider = model_provider()
         if self.auto:
-            self.credentials()
+            if self.provider == "openai":
+                get_setting("OPENAI_MODEL")
+            else:
+                self.credentials()
 
     def credentials(self):
         return get_setting("ANTHROPIC_MODEL"), get_setting("ANTHROPIC_API_KEY")
@@ -60,7 +64,7 @@ class Runtime:
         return await self._execute(incident, guidance, fingerprint, incident_id)
 
     async def finish_reserved(self, incident, guidance: str, incident_id):
-        """Complete a dashboard reservation even if provider setup fails."""
+        """Complete a dashboard or automatic reservation even if provider setup fails."""
         try:
             await self._execute(incident, guidance, incident_id=incident_id, reserved=True)
         except Exception as error:
@@ -125,7 +129,7 @@ class Runtime:
         enabled = get_setting("CLANKER_SLACK_ALERTS", "false").lower()
         if enabled not in ("true", "false"):
             raise SettingError("CLANKER_SLACK_ALERTS must be true or false")
-        return SlackWebhook(get_setting("SLACK_WEBHOOK_URL")) if enabled == "true" else None
+        return SlackWebhook(get_setting(self.webhook_setting)) if enabled == "true" else None
 
     async def _notify_completion(self, run_id, incident_id, report):
         """Attempt once after saving. Delivery cannot change the investigation outcome."""
@@ -154,7 +158,6 @@ class Runtime:
         latest = {}
         pending_delivery = set()
         ready = asyncio.Event()
-        active = None
 
         async def deliver():
             while True:
@@ -165,12 +168,10 @@ class Runtime:
                 await deliver_pending(self.history, provider, names, origin)
 
         def record(result):
-            nonlocal active
             name = result.check
             logging.info("%s %s", name, result.status.value)
-            initial = len(latest) < len(policies)
             latest[name] = result
-            # A partial startup view must not reset investigation deduplication.
+            # Keep partial startup snapshots distinct from complete observations.
             fingerprint = None
             if len(latest) == len(policies):
                 fingerprint = ", ".join(f"{key} {latest[key].status.value}" for key in policies
@@ -185,10 +186,13 @@ class Runtime:
             if provider:
                 pending_delivery.add(name)
                 ready.set()
-            if (self.auto and fingerprint and (initial or result.status != Status.OK)
-                    and (active is None or active.done())):
-                incident = Incident("monitor", "tv-guide", fingerprint, tuple(latest[key] for key in policies))
-                active = tasks.create_task(self.run(incident, fingerprint))
+            if self.auto and states[name] == IncidentState.OPEN:
+                # Reserve before refreshing OAuth. Busy checks retry on their next sample.
+                incident = Incident("monitor", name, f"{name} {result.status.value}",
+                                    (replace(result, summary=detail),))
+                identifier = self.history.reserve_open(incident, self.daily, self.limits.deadline_seconds)
+                if identifier:
+                    tasks.create_task(self.finish_reserved(incident, "", identifier))
             return states[name]
 
         async with asyncio.TaskGroup() as tasks:

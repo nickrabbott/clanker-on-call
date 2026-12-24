@@ -211,8 +211,6 @@ def model_provider() -> str:
     if provider == "openai":
         if get_setting("OPENAI_AUTH_MODE", "chatgpt") != "chatgpt":
             raise SettingError("Only OPENAI_AUTH_MODE=chatgpt is supported")
-        if get_setting("CLANKER_AUTO", "false").lower() == "true":
-            raise SettingError("ChatGPT investigations require CLANKER_AUTO=false")
     elif provider != "anthropic":
         raise SettingError("Choose MODEL_PROVIDER=anthropic or openai")
     return provider

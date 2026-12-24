@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from clanker_on_call.agent.loop import investigate
 from clanker_on_call.agent.models import StopReason
-from clanker_on_call.config import Limits, SettingError, model_provider
+from clanker_on_call.config import Limits, model_provider
 from clanker_on_call.incidents.models import Incident
 from clanker_on_call.policies.permissions import GuideReads
 from clanker_on_call.providers import chatgpt as auth
@@ -82,11 +82,10 @@ def test_login_rotation_and_logout(private, monkeypatch, wrong_nonce, capsys):
     assert "private" not in capsys.readouterr().out
 
 
-def test_manual_only(monkeypatch):
+def test_chatgpt_automation_opt_in(monkeypatch):
     monkeypatch.setenv("MODEL_PROVIDER", "openai")
     monkeypatch.setenv("CLANKER_AUTO", "true")
-    with pytest.raises(SettingError):
-        model_provider()
+    assert model_provider() == "openai"
 
 
 @pytest.mark.parametrize("mode,expected", [

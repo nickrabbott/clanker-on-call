@@ -86,3 +86,35 @@ def test_slack_delivery(status, body, exit_code, tmp_path, monkeypatch, capsys, 
     assert "channel" not in data and "private-token" not in data["text"]
     out = capsys.readouterr()
     assert "private-token" not in out.err + out.out + caplog.text
+
+
+def test_beta_routing(tmp_path, monkeypatch):
+    from clanker_on_call.runtime import Runtime
+
+    monkeypatch.setenv("CLANKER_SLACK_ALERTS", "true")
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", URL)
+    monkeypatch.delenv("SLACK_WEBHOOK_URL_FILE", raising=False)
+    monkeypatch.delenv("BETA_SLACK_WEBHOOK_URL", raising=False)
+    secret = tmp_path / "beta"
+    monkeypatch.setenv("BETA_SLACK_WEBHOOK_URL_FILE", str(secret))
+    with patch.object(SlackWebhook, "send", autospec=True) as send:
+        with pytest.raises(SettingError, match="BETA_SLACK_WEBHOOK_URL_FILE"):
+            cli(["notify", "test", "--beta"])
+        send.assert_not_called()
+        beta = URL.replace("channel", "beta")
+        secret.write_text(beta)
+        assert cli(["notify", "test", "--beta"]) == 0
+        assert send.call_args.args[0]._url == beta
+        assert cli(["notify", "test"]) == 0
+        assert send.call_args.args[0]._url == URL
+
+    runtime = Runtime.__new__(Runtime)
+    with patch("clanker_on_call.runtime.Runtime", return_value=runtime), patch.object(
+        runtime, "run", return_value={"reason": "completed"}
+    ), patch("uvicorn.run"), patch("clanker_on_call.web.dashboard"):
+        cli(["serve", "--beta"])
+        assert runtime.notification_provider()._url == beta
+        cli(["investigate", "test", "--beta"])
+        assert runtime.notification_provider()._url == beta
+        monkeypatch.setenv("CLANKER_SLACK_ALERTS", "false")
+        assert runtime.notification_provider() is None
