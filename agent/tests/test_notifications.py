@@ -118,3 +118,16 @@ def test_beta_routing(tmp_path, monkeypatch):
         assert runtime.notification_provider()._url == beta
         monkeypatch.setenv("CLANKER_SLACK_ALERTS", "false")
         assert runtime.notification_provider() is None
+
+
+def test_slack_report_headings_keep_model_text_plain():
+    from clanker_on_call.notifications.messages import investigation_notice
+
+    report = dict(summary="Guide behind", recommendation="Wait", hypothesis="Import delayed")
+    with patch.object(httpx2.AsyncClient, "post", return_value=httpx2.Response(200, text="ok")) as post:
+        asyncio.run(SlackWebhook(URL).send(investigation_notice("123", None, report, "")))
+    blocks = post.call_args.kwargs["json"]["blocks"]
+    assert [b["text"]["text"] for b in blocks[1:] if b["type"] == "header"] == [
+        "Findings", "Recommended action", "Assessment",
+    ]
+    assert all(b["text"]["type"] == "plain_text" for b in blocks)

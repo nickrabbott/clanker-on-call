@@ -17,15 +17,19 @@ class SlackWebhook:
         self._url = url
 
     async def send(self, notification: Notification) -> None:
+        blocks = [{"type": "header", "text": {"type": "plain_text", "text": notification.title}}]
+        parts = re.split(r"(?m)^(Findings|Recommended action|Assessment)$", notification.body)
+        for index, part in enumerate(parts):
+            if not part.strip():
+                continue
+            kind = "header" if index % 2 else "section"
+            blocks.append({"type": kind, "text": {"type": "plain_text", "text": part.strip()}})
         payload = {
             "text": escape(f"{notification.title}\n{notification.body}", quote=False),
             "mrkdwn": False,
             "unfurl_links": False,
             "unfurl_media": False,
-            "blocks": [
-                {"type": kind, "text": {"type": "plain_text", "text": text}}
-                for kind, text in (("header", notification.title), ("section", notification.body))
-            ],
+            "blocks": blocks,
         }
         if notification.url:
             payload["blocks"].append({
