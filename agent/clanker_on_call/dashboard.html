@@ -98,12 +98,12 @@ textarea{width:100%;resize:vertical;border-radius:8px;background:#0b1116;color:i
 </dialog>
 <script>
 const $=id=>document.getElementById(id)
-const names={hdhomerun:'HDHomeRun','jellyfin':'Jellyfin','export':'Ubuntu export','xmltv-file':'XMLTV file','jellyfin-guide':'Jellyfin guide'}
+const names={truenas:'TrueNAS',hdhomerun:'HDHomeRun','jellyfin':'Jellyfin','export':'Ubuntu export','xmltv-file':'XMLTV file','jellyfin-guide':'Jellyfin guide'}
 const date=t=>new Date(t*1000).toLocaleString()
 function add(parent,tag,text,style=''){
  const node=document.createElement(tag);node.textContent=text;node.className=style;parent.append(node);return node
 }
-const labels={get_hdhomerun_health:'HDHomeRun',get_jellyfin_health:'Jellyfin health',get_jellyfin_guide_coverage:'Jellyfin guide coverage',get_jellyfin_refresh_status:'Guide refresh',get_export_status:'Ubuntu export',get_export_logs:'Export journal',get_xmltv_coverage:'XMLTV coverage'}
+const labels={get_truenas_health:'TrueNAS readiness',get_truenas_apps:'TrueNAS apps',get_truenas_app_updates:'App upgrades',get_hdhomerun_health:'HDHomeRun',get_jellyfin_health:'Jellyfin health',get_jellyfin_guide_coverage:'Jellyfin guide coverage',get_jellyfin_refresh_status:'Guide refresh',get_export_status:'Ubuntu export',get_export_logs:'Export journal',get_xmltv_coverage:'XMLTV coverage'}
 function relative(age){
  const seconds=Math.max(0,Math.floor(age))
  return seconds<60?'just now':seconds<3600?Math.floor(seconds/60)+' min ago':seconds<86400?Math.floor(seconds/3600)+' h ago':Math.floor(seconds/86400)+' d ago'

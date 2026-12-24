@@ -11,11 +11,13 @@ from pydantic import BaseModel, ConfigDict, PositiveInt
 
 from clanker_on_call.monitoring.checks.export import ExportCheck
 from clanker_on_call.monitoring.checks.guide import GuideCheck
-from clanker_on_call.monitoring.checks.health import HdHomerunProbe, JellyfinProbe
+from clanker_on_call.monitoring.checks.health import HdHomerunProbe, JellyfinProbe, TrueNasProbe
 from clanker_on_call.monitoring.checks.runner import Check
 from clanker_on_call.monitoring.scheduler import Schedule
 from clanker_on_call.services.hdhomerun import HdHomerunClient
 from clanker_on_call.services.jellyfin import JellyfinClient
+from clanker_on_call.services.truenas import TrueNasClient
+from clanker_on_call.tools import truenas
 from clanker_on_call.services.vm import UbuntuMcpClient
 from clanker_on_call.services.xmltv import XMLTVFile
 from clanker_on_call.tools.hdhomerun import HdHomerunHealthTool
@@ -30,7 +32,7 @@ from clanker_on_call.tools.xmltv import ExportLogsTool, XmltvCoverageTool, Xmltv
 
 DEFAULT_DAILY_RUNS = "20"
 CONFIRMATION_SECONDS = {
-    "jellyfin": 15, "hdhomerun": 15, "export": 30, "xmltv-file": 60, "jellyfin-guide": 60,
+    "jellyfin": 15, "truenas": 30, "hdhomerun": 15, "export": 30, "xmltv-file": 60, "jellyfin-guide": 60,
 }
 
 
@@ -90,6 +92,14 @@ def load_jellyfin() -> JellyfinClient:
     )
 
 
+def load_truenas() -> TrueNasClient:
+    try:
+        return TrueNasClient(get_setting("TRUENAS_URL"), get_setting("TRUENAS_CERT_SHA256"),
+                             get_setting("TRUENAS_API_KEY"))
+    except ValueError:
+        raise SettingError("Check TrueNAS HTTPS origin, SHA-256 fingerprint and API key") from None
+
+
 def load_hdhomerun() -> HdHomerunClient | None:
     if not (ip := get_setting("HDHOMERUN_IP", "")):
         return None
@@ -127,6 +137,11 @@ def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
         JellyfinRefreshStatusTool.spec: lambda: JellyfinRefreshStatusTool(jellyfin()),
         XmltvStatus.spec: lambda: XmltvStatus(vm()),
     }
+    if get_setting("TRUENAS_URL", ""):
+        nas = cache(load_truenas)
+        factories[truenas.HEALTH] = lambda: truenas.TrueNasTool(truenas.HEALTH, nas().probe_health)
+        factories[truenas.APPS] = lambda: truenas.TrueNasTool(truenas.APPS, nas().apps)
+        factories[truenas.UPDATES] = lambda: truenas.TrueNasTool(truenas.UPDATES, nas().updates)
     if tuner := load_hdhomerun():
         factories[HdHomerunHealthTool.spec] = lambda: HdHomerunHealthTool(tuner)
     if include_xmltv():
@@ -160,6 +175,8 @@ def load_checks() -> list[Check]:
     ]
     if tuner := load_hdhomerun():
         checks.append(HdHomerunProbe(tuner))
+    if get_setting("TRUENAS_URL", ""):
+        checks.append(TrueNasProbe(load_truenas()))
     if include_xmltv():
         xmltv = XMLTVFile(get_setting("XMLTV_PATH"))
         checks.append(GuideCheck("xmltv-file", xmltv, channels, min_days))

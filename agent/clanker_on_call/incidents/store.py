@@ -65,6 +65,8 @@ def observe(db, sample: dict, policy: IncidentPolicy, now: float, notify: bool):
           pending, attempts))
     if not previous or previous.state != current.state or previous.last_status != current.last_status:
         detail = "Check unavailable" if result.status == Status.UNKNOWN else sample.get("detail", "")[:512]
+        if name == "truenas" and sample.get("detail") == "TrueNAS certificate fingerprint mismatch":
+            detail = sample["detail"]
         db.execute("""INSERT INTO incident_events(incident,at,event,detail,priority)
                       VALUES(?,?,?,?,?)""", (str(current.id), now,
                       f"{current.state.value} · {result.status.value}", detail, policy.priority.value))

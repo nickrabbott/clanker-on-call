@@ -204,3 +204,11 @@ The dashboard groups reads by turn and matches report evidence IDs to calls.
 Only fields selected by `tools/evidence.py` enter evidence snapshots. The
 2 KiB limit applies per call. Journal text and full responses are excluded.
 Snapshots expire with the run according to CLANKER_HISTORY_DAYS (default 30).
+
+## Optional TrueNAS diagnostics
+
+The SCALE 24.10 REST client pins the leaf certificate on each direct TLS
+connection before sending credentials. Fixed GET routes read system state
+and app inventory. Only selected app metadata reaches tools. The scheduler
+samples system readiness independently of app state. A pin mismatch follows
+the UNKNOWN incident policy and preserves a fixed diagnostic for Slack.

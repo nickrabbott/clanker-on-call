@@ -40,6 +40,13 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
         return False, "Unexpected response"
     status = data.get("status_code")
     service = "HDHomeRun" if name == "get_hdhomerun_health" else "Jellyfin"
+    if name.startswith("get_truenas_"):
+        service = "TrueNAS"
+        if not data.get("error"):
+            if name == "get_truenas_health":
+                return data["healthy"], data["state"]
+            label = "apps with upgrades" if name == "get_truenas_app_updates" else "installed apps"
+            return True, f"{data['count']} {label}"
     if data.get("error"):
         if type(status) is int and status != 200:
             return False, f"HTTP {status}"
@@ -48,6 +55,7 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
         ):
             return False, data["error"]
         return False, {
+            "pin_mismatch": "TrueNAS certificate fingerprint mismatch",
             "xmltv_missing": "Check XMLTV_PATH and mount",
             "xmltv_denied": "Check XMLTV read permissions",
             "xmltv_invalid": "Check XMLTV format and GUIDE_CHANNELS",
@@ -182,7 +190,7 @@ async def diagnose(args) -> int:
             raise ValueError
         observation = await _probe(args.name, factory, arguments, limits)
         secrets = []
-        for key in ("JELLYFIN_API_KEY", "VM_MCP_TOKEN", "ANTHROPIC_API_KEY"):
+        for key in ("JELLYFIN_API_KEY", "VM_MCP_TOKEN", "TRUENAS_API_KEY", "ANTHROPIC_API_KEY"):
             try:
                 secrets.append(get_setting(key))
             except SettingError:

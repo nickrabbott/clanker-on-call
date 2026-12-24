@@ -13,6 +13,7 @@ CHECKS = {
     "jellyfin-guide": ("Jellyfin guide", "Compare XMLTV coverage with Jellyfin and check the last guide refresh."),
     "xmltv-file": ("XMLTV file", "Check the last Ubuntu export and the mounted guide file."),
     "export": ("Ubuntu export", "Check the export timer, last run and NFS mount."),
+    "truenas": ("TrueNAS", "Check API connectivity and TLS identity."),
     "hdhomerun": ("HDHomeRun", "Check device reachability and tuner discovery."),
 }
 REASONS = {
@@ -44,6 +45,8 @@ def incident_notice(incident: CheckIncident, event: str, opening, recovery, orig
     when = incident.resolved_at if resolved else incident.opened_at
     priority = opening["priority"].capitalize() + " priority · " if opening else ""
     lines = [priority + ("Recovery confirmed." if resolved else REASONS[incident.opening_reason])]
+    if incident.check == "truenas" and opening and "TrueNAS certificate fingerprint mismatch" in opening["detail"]:
+        lines.append("TrueNAS certificate fingerprint mismatch. Verify the certificate on the NAS.")
     if opening and (value := _measurement(opening["detail"])):
         lines.append(("At opening · " if resolved else "") + value)
     if resolved:

@@ -29,3 +29,16 @@ class JellyfinProbe:
         if evidence["healthy"] is None:
             raise RuntimeError(evidence.get("error", "Unrecognized health response"))
         return evidence["healthy"], f"{evidence['body']} · {evidence['duration_ms']} ms"
+
+
+class TrueNasProbe:
+    name = "truenas"
+
+    def __init__(self, client):
+        self.client = client
+
+    def check(self) -> tuple[bool, str]:
+        result = self.client.probe_health()
+        if "error" in result:
+            raise RuntimeError(result["error"])
+        return result["healthy"], result["state"]

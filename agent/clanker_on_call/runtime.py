@@ -46,6 +46,8 @@ class Runtime:
         self.daily = positive("CLANKER_DAILY_RUNS", DEFAULT_DAILY_RUNS)
         self.checks = load_checks()
         self.service_secrets = (get_setting("JELLYFIN_API_KEY"), get_setting("VM_MCP_TOKEN"))
+        if get_setting("TRUENAS_URL", ""):
+            self.service_secrets += (get_setting("TRUENAS_API_KEY"),)
         self.tools = investigation_tools()
         self.provider = model_provider()
         if self.auto:
@@ -175,6 +177,9 @@ class Runtime:
                                         if latest[key].status != Status.OK)
             detail = ("Check unavailable" if result.status == Status.UNKNOWN
                       else redact(result.summary, self.service_secrets)[:512])
+            if (name == "truenas" and result.status == Status.UNKNOWN
+                    and "TrueNAS certificate fingerprint mismatch" in result.summary):
+                detail = "TrueNAS certificate fingerprint mismatch"
             sample = {"name": name, "status": result.status.value, "detail": detail}
             states = self.history.record([sample], fingerprint, policies=policies, notify=provider is not None)
             if provider:

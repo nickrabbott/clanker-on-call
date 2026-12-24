@@ -431,3 +431,22 @@ non-root containers with networking disabled. Unavailable probes are expected.
 The test checks the dashboard, health route and SQLite persistence across
 recreation, then removes the temporary containers and volume. It keeps the
 local image. It uses no homelab settings or credentials and pushes nothing.
+
+## Optional TrueNAS SCALE 24.10 diagnostics
+
+Set TRUENAS_URL to the direct HTTPS origin including port, TRUENAS_CERT_SHA256
+to the verified leaf fingerprint (64 hex digits, optionally colon-separated)
+and TRUENAS_API_KEY to the raw key. Compose reads the key from
+`AGENT_DIR/secrets/truenas_api_key`. Leave the URL empty to disable this integration.
+Treat the key as administrative even though Clanker only issues GETs.
+
+The SHA-256 pin replaces CA, expiry and hostname checks for this connection.
+Obtain it independently on the NAS console. On rotation, verify the new
+fingerprint there, update the setting and restart Clanker. A mismatch blocks
+the request before authentication and produces UNKNOWN.
+
+Run `doctor` to check readiness and authenticated inventory access.
+Only system readiness is polled. Use `tools run get_truenas_apps` for app
+states or `tools run get_truenas_app_updates` for upgrade flags. Both can
+send app names and installed versions to the configured model during an
+investigation. Neither checks for OS updates or performs upgrades.

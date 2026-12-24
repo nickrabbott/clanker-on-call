@@ -6,6 +6,8 @@ IDs, identify remaining uncertainty and recommend a next step for the owner.
 The Ubuntu export writes HDHomeRun listings to an XMLTV file via NFS.
 Jellyfin imports that file. Compare coverage when both stages are observable. A missing
 mount, inactive timer and stale Jellyfin refresh have different remedies.
+TrueNAS readiness and RUNNING app states do not establish application health.
+Stopped apps may be intentional. An available upgrade alone is not an incident.
 Use only the advertised diagnostic tools. No changes are authorized.
 Finish by calling submit_report alone. Include the exact tool_use IDs of
 the observations supporting your report. Do not invent identifiers, reproduce
