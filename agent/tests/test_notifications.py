@@ -131,3 +131,23 @@ def test_slack_report_headings_keep_model_text_plain():
         "Findings", "Recommended action", "Assessment",
     ]
     assert all(b["text"]["type"] == "plain_text" for b in blocks)
+
+
+def test_redeploy_rehearsal_is_beta_only(tmp_path, monkeypatch):
+    beta = URL.replace("channel", "beta")
+    data = tmp_path / "production"
+    monkeypatch.setenv("CLANKER_DATA", str(data))
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", URL)
+    monkeypatch.setenv("BETA_SLACK_WEBHOOK_URL", beta)
+    monkeypatch.delenv("BETA_SLACK_WEBHOOK_URL_FILE", raising=False)
+    with patch.object(SlackWebhook, "send", autospec=True) as send:
+        with pytest.raises(SystemExit):
+            cli(["notify", "test-redeploy"])
+        send.assert_not_called()
+        assert cli(["notify", "test-redeploy", "--beta"]) == 0
+        send.assert_awaited_once()
+        client, notice = send.call_args.args
+        assert client._url == beta
+        assert "[SIMULATION]" in notice.title and "Jellyfin redeploy" in notice.title
+        assert "Recovery verified after 60s" in notice.body
+        assert notice.url is None and not data.exists()

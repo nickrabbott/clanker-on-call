@@ -31,10 +31,28 @@ class GuideReads:
     """Explicit diagnostic capabilities. No MCP discovery or write operations."""
 
     names = frozenset({
-        "get_jellyfin_health", "get_jellyfin_guide_coverage", "get_jellyfin_refresh_status",
+        "get_jellyfin_external_health", "get_jellyfin_playback", "get_jellyfin_health", "get_jellyfin_guide_coverage", "get_jellyfin_refresh_status",
         "get_hdhomerun_health", "get_truenas_health", "get_truenas_apps", "get_truenas_app_updates",
+        "get_truenas_app_status", "get_truenas_app_update_details", "get_truenas_job_status",
         "get_xmltv_coverage", "get_export_status", "get_export_logs",
     })
 
     def evaluate(self, incident: Incident, tool_spec: ToolSpec, arguments: Arguments) -> PolicyDecision:
         return PolicyDecision(tool_spec.name in self.names, "Outside guide diagnostics")
+
+
+class JellyfinPolicy(GuideReads):
+    """Additional grant for one monitor investigation, never manual requests."""
+
+    def __init__(self, run_id: str, resource: str):
+        self.resource = resource
+        self.run_id = run_id
+
+    def evaluate(self, incident: Incident, tool_spec: ToolSpec, arguments: Arguments) -> PolicyDecision:
+        if tool_spec.name in self.names:
+            return super().evaluate(incident, tool_spec, arguments)
+        allowed = (incident.source == "monitor" and incident.resource == self.resource
+                   and (incident.resource, tool_spec.name) in {("jellyfin-guide", "refresh_jellyfin_guide"),
+                                                          ("jellyfin", "redeploy_jellyfin")}
+                   and str(incident.id) == self.run_id)
+        return PolicyDecision(allowed, "Outside authorized Jellyfin investigation")

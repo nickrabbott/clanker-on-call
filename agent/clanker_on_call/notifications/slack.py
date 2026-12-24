@@ -31,6 +31,9 @@ class SlackWebhook:
             "unfurl_media": False,
             "blocks": blocks,
         }
+        if notification.release_url:
+            blocks.append({"type": "section", "text": {
+                "type": "mrkdwn", "text": f"<{notification.release_url}|View release notes>"}})
         if notification.url:
             payload["blocks"].append({
                 "type": "section",

@@ -10,6 +10,7 @@ class Notification:
     body: str
     url: str | None = None
     link_label: str = "View incident"
+    release_url: str | None = None
 
 
 class DeliveryError(Exception):

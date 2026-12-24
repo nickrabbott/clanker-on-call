@@ -9,6 +9,7 @@ from clanker_on_call.tools.sanitize import redact
 
 
 CHECKS = {
+    "jellyfin-external": ("Jellyfin HTTPS", "Compare direct health and check DNS, TLS and proxy routing."),
     "jellyfin": ("Jellyfin", "Check Jellyfin health and connectivity."),
     "jellyfin-guide": ("Jellyfin guide", "Compare XMLTV coverage with Jellyfin and check the last guide refresh."),
     "xmltv-file": ("XMLTV file", "Check the last Ubuntu export and the mounted guide file."),
@@ -66,8 +67,15 @@ def incident_notice(incident: CheckIncident, event: str, opening, recovery, orig
     )
 
 
-def investigation_notice(run_id, incident_id, report: dict, origin: str) -> Notification:
+def investigation_notice(run_id, incident_id, report: dict, origin: str, refresh: str | None = None,
+                         redeploy: str | None = None) -> Notification:
     sections = []
+    if redeploy:
+        outcome = "unconfirmed" if redeploy == "reserved" else redeploy
+        sections.append(f"Jellyfin redeploy · {outcome}. Check the incident timeline.")
+    if refresh:
+        outcome = "unconfirmed" if refresh == "reserved" else refresh
+        sections.append(f"Jellyfin guide refresh · {outcome}. Monitoring verifies recovery separately.")
     seen = set()
     for field, label, limit in (
         ("summary", "Findings", 450),

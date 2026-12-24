@@ -45,7 +45,7 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
         if not data.get("error"):
             if name == "get_truenas_health":
                 return data["healthy"], data["state"]
-            label = "apps with upgrades" if name == "get_truenas_app_updates" else "installed apps"
+            label = "apps with updates" if name == "get_truenas_app_updates" else "installed apps"
             return True, f"{data['count']} {label}"
     if data.get("error"):
         if type(status) is int and status != 200:
@@ -65,7 +65,9 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
         }.get(data.get("code"), "Service read failed (check connectivity and permissions)")
     if name == "get_hdhomerun_health":
         return data.get("healthy") is True, f"{data['tuner_count']} tuners reported"
-    if name == "get_jellyfin_health":
+    if name == "get_jellyfin_playback":
+        return True, f"{data['occupied']} occupied of {data['sessions']} sessions"
+    if name in ("get_jellyfin_health", "get_jellyfin_external_health"):
         return data.get("healthy") is True, f"HTTP {status}" if type(status) is int else "No HTTP status"
     if name == "get_jellyfin_refresh_status":
         if not data.get("State"):
@@ -154,6 +156,9 @@ async def _doctor(factories, limits):
         show("FAIL", "GUIDE_MIN_DAYS", "Expected a positive number")
         hours = 24
     for spec, factory in factories.items():
+        if any(field.is_required() for field in spec.input_model.model_fields.values()):
+            show("SKIP", spec.name, "Requires arguments via tools run")
+            continue
         start = time.monotonic()
         try:
             observation = await _probe(spec.name, factory, {}, limits)

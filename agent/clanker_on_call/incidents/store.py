@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from pydantic import TypeAdapter
 
+from clanker_on_call.incidents.verification import observe_verification
 from clanker_on_call.incidents.lifecycle import transition
 from clanker_on_call.incidents.models import CheckIncident, IncidentState
 from clanker_on_call.incidents.policy import IncidentPolicy
@@ -70,6 +71,7 @@ def observe(db, sample: dict, policy: IncidentPolicy, now: float, notify: bool):
         db.execute("""INSERT INTO incident_events(incident,at,event,detail,priority)
                       VALUES(?,?,?,?,?)""", (str(current.id), now,
                       f"{current.state.value} · {result.status.value}", detail, policy.priority.value))
+    observe_verification(db, str(current.id), current.state, now, sample, notify)
     return current.state
 
 

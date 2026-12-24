@@ -1,4 +1,4 @@
-"""One bounded investigation. No side effects beyond reads, inference and tracing."""
+"""One bounded investigation using the granted capabilities."""
 
 import asyncio
 import logging

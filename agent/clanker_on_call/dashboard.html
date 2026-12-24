@@ -89,7 +89,7 @@ textarea{width:100%;resize:vertical;border-radius:8px;background:#0b1116;color:i
 <select id="pick" aria-label="Select investigation" hidden></select></div>
 <div class="panel" id="investigation"></div></section>
 </div>
-<footer>Read-only diagnostics · Dashboard refreshes every 10 seconds · Times shown in your time zone</footer>
+<footer>Incident monitoring · Dashboard refreshes every 10 seconds · Times shown in your time zone</footer>
 </main>
 <dialog id="launch" aria-labelledby="launchTitle">
 <form id="launchForm">
@@ -105,12 +105,12 @@ textarea{width:100%;resize:vertical;border-radius:8px;background:#0b1116;color:i
 </dialog>
 <script>
 const $=id=>document.getElementById(id)
-const names={truenas:'TrueNAS',hdhomerun:'HDHomeRun','jellyfin':'Jellyfin','export':'Ubuntu export','xmltv-file':'XMLTV file','jellyfin-guide':'Jellyfin guide'}
+const names={'jellyfin-external':'Jellyfin HTTPS',truenas:'TrueNAS',hdhomerun:'HDHomeRun','jellyfin':'Jellyfin','export':'Ubuntu export','xmltv-file':'XMLTV file','jellyfin-guide':'Jellyfin guide'}
 const date=t=>new Date(t*1000).toLocaleString()
 function add(parent,tag,text,style=''){
  const node=document.createElement(tag);node.textContent=text;node.className=style;parent.append(node);return node
 }
-const labels={get_truenas_health:'TrueNAS readiness',get_truenas_apps:'TrueNAS apps',get_truenas_app_updates:'App upgrades',get_hdhomerun_health:'HDHomeRun',get_jellyfin_health:'Jellyfin health',get_jellyfin_guide_coverage:'Jellyfin guide coverage',get_jellyfin_refresh_status:'Guide refresh',get_export_status:'Ubuntu export',get_export_logs:'Export journal',get_xmltv_coverage:'XMLTV coverage'}
+const labels={get_truenas_app_status:'App status',get_truenas_app_update_details:'Upgrade preview',get_truenas_job_status:'App job',get_jellyfin_external_health:'Jellyfin HTTPS',get_jellyfin_playback:'Playback sessions',redeploy_jellyfin:'Redeploy Jellyfin',refresh_jellyfin_guide:'Start guide refresh',get_truenas_health:'TrueNAS readiness',get_truenas_apps:'TrueNAS apps',get_truenas_app_updates:'App upgrades',get_hdhomerun_health:'HDHomeRun',get_jellyfin_health:'Jellyfin health',get_jellyfin_guide_coverage:'Jellyfin guide coverage',get_jellyfin_refresh_status:'Guide refresh',get_export_status:'Ubuntu export',get_export_logs:'Export journal',get_xmltv_coverage:'XMLTV coverage'}
 function relative(age){
  const seconds=Math.max(0,Math.floor(age))
  return seconds<60?'just now':seconds<3600?Math.floor(seconds/60)+' min ago':seconds<86400?Math.floor(seconds/3600)+' h ago':Math.floor(seconds/86400)+' d ago'
@@ -123,8 +123,10 @@ function evidence(parent,e,report){
  add(row,'code',e.ms+' ms')
  const failed=e.error||e.read_failed
  const cited=report?.evidence_ids?.includes(e.id)
- add(row,'b',failed?'Failed':cited?'Cited':'Read',failed?'error':'ok')
- if(failed)add(details,'div',e.error||'Service read failed','error')
+ const action=['refresh_jellyfin_guide','redeploy_jellyfin'].includes(e.tool)
+ const badge=action?(e.evidence?.outcome||'Unconfirmed'):failed?'Failed':cited?'Cited':'Read'
+ add(row,'b',badge,failed?'error':action?'unknown':'ok')
+ if(failed)add(details,'div',e.error||(action?'Action not confirmed':'Service read failed'),'error')
  if(e.truncated)add(details,'div','Result exceeded the size limit','unknown')
  const fields=Object.entries(e.evidence||{})
  if(fields.length){
@@ -302,6 +304,8 @@ function render(data){
  const waiting=!checks.length||checks.some(c=>!c.samples.length)
  const issues=checks.filter(c=>c.samples.length&&c.samples[0].status!=='ok').length
  $('mode').textContent='TV guide · '+(data.auto?'Automatic investigation':'Monitoring only')
+ if(data.redeploy)$('mode').textContent+=' · Jellyfin redeploy authorized'
+ if(data.guide_refresh)$('mode').textContent+=' · Guide refresh authorized'
  $('headline').textContent=stale?'Checks overdue':issues?issues+' check'+(issues>1?'s':'')+' need'+(issues===1?'s':'')+' attention':waiting?'Waiting for first checks':'All checks healthy'
  $('headline').className=stale||issues||waiting?'unknown':''
  const lastCheck=Math.max(0,...checks.map(c=>c.samples[0]?.at||0))
@@ -317,6 +321,7 @@ function render(data){
   const interval=c.interval%60===0?c.interval/60+' min':c.interval+' s'
   const stamp=add(card,'small',(last?'Checked '+relative(data.now-last.at)+' · ':'')+'Interval '+interval)
   if(last)stamp.title=date(last.at)
+  if(c.verifying)stamp.textContent+=' · Accelerated checks'
   stamp.style.marginBottom='10px'
   const strip=add(card,'div','','strip')
   for(let i=23;i>=0;i--){

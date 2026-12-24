@@ -56,10 +56,15 @@ def dashboard(runtime, *, local=False):
         states = {i["check"]: i["state"] for i in incidents if i["state"] != "resolved"}
         schedules = getattr(runtime, "schedules", {})
         series = runtime.history.check_series(schedules)
-        cards = [{"name": name, "samples": series[name], "interval": schedule.delay(states.get(name))}
+        scheduler = getattr(runtime, "scheduler", None)
+        cards = [{"name": name, "samples": series[name],
+                  "verifying": bool(scheduler and name in scheduler.verifying),
+                  "interval": scheduler.delay(name, states.get(name)) if scheduler else schedule.delay(states.get(name))}
                  for name, schedule in schedules.items()]
         return JSONResponse({**snapshot, "now": now, "incidents": incidents, "cards": cards,
                              "interval": runtime.interval, "auto": runtime.auto,
+                             "redeploy": runtime.auto and getattr(runtime, "allow_redeploy", False),
+                             "guide_refresh": runtime.auto and getattr(runtime, "allow_refresh", False),
                              "deadline": runtime.limits.deadline_seconds}, headers=headers)
 
     def incident(request):

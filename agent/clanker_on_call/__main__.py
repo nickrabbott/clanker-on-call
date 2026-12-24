@@ -36,7 +36,7 @@ def cli(argv=None):
     manual.add_argument("--guidance", default="", help="Trusted operator guidance only. Never paste alerts here.")
     commands.add_parser("doctor", help="Check configuration and perform read-only probes without inference")
     notify = commands.add_parser("notify", help="Check outbound notification delivery")
-    notify.add_argument("action", choices=["test"])
+    notify.add_argument("action", choices=["test", "test-redeploy"])
     for command in (serve, manual, notify):
         delivery = command.add_mutually_exclusive_group()
         delivery.add_argument("--beta", action="store_true", help="Use only the beta Slack webhook")
@@ -62,6 +62,12 @@ def cli(argv=None):
         from clanker_on_call.notifications import DeliveryError, send_test
         from clanker_on_call.notifications.slack import SlackWebhook
         import sys
+
+        if args.action == "test-redeploy":
+            if not args.beta:
+                parser.error("notify test-redeploy requires --beta")
+            from clanker_on_call.notifications.rehearsal import rehearse_redeploy
+            send_test = rehearse_redeploy
 
         # HTTP request logs include the secret webhook path.
         logging.getLogger("httpx2").setLevel(logging.WARNING)

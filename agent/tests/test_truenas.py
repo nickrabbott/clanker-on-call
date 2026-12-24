@@ -93,3 +93,87 @@ def test_pin_mismatch_reaches_notification(tmp_path):
                        "", policies={"truenas": resolve_policy("high")}, notify=True)
     asyncio.run(deliver_pending(history, provider, {"truenas"}))
     assert "fingerprint mismatch" in provider.send.await_args.args[0].body
+
+
+def test_redeploy_fixed_target_and_expired_preflight(peer):
+    nas = load_truenas()
+    assert nas.redeploy_jellyfin(lambda: False)["outcome"] == "not started"
+    peer.sendall.assert_not_called()
+    reply(peer, 123, 202)
+    assert nas.redeploy_jellyfin(lambda: True)["job_id"] == 123
+    request = b"".join(call.args[0] for call in peer.sendall.call_args_list)
+    assert request.startswith(b"POST /api/v2.0/app/redeploy HTTP/")
+    assert request.endswith(b'\r\n\r\n"jellyfin"')
+
+
+def test_redeploy_never_sends_on_pin_mismatch(peer):
+    peer.getpeercert.return_value = b"untrusted"
+    assert load_truenas().redeploy_jellyfin(lambda: True)["code"] == "pin_mismatch"
+    peer.sendall.assert_not_called()
+
+
+def read_tool(name, **args):
+    factory = next(make for spec, make in tool_factories().items() if spec.name == name)
+    return asyncio.run(_probe(name, factory, args, Limits()))
+
+
+APP = dict(name="media", state="RUNNING", version="1", human_version="1_1",
+           custom_app=False, upgrade_available=True, latest_version="2")
+
+
+def test_app_status_filters_workloads(peer):
+    container = dict(service_name="server", state="running", mounts=["private"])
+    reply(peer, [dict(APP, name="private"), dict(APP, active_workloads=dict(
+        containers=1, container_details=[container], networks=["private"]))])
+    result = read_tool("get_truenas_app_status", app="media")
+    assert "private" not in str(result)
+    assert result.data["active_workloads"]["container_details"] == [
+        {"service_name": "server", "state": "running"}]
+
+
+def test_preview_only_and_bounded_notes(peer):
+    reply(peer, [APP])
+    first = peer.makefile.return_value
+    reply(peer, dict(latest_version="2", latest_human_version="2_2",
+                     upgrade_version="2", upgrade_human_version="2_2",
+                     changelog="fake-key " + "x"*3000, config="private"))
+    peer.makefile.side_effect = [first, peer.makefile.return_value]
+    result = read_tool("get_truenas_app_update_details", app="media")
+    assert result.data["changelog_truncated"]
+    assert len(result.data["changelog"]) == 2000
+    assert "fake-key" not in str(result) and "private" not in str(result)
+    sent = b"".join(call.args[0] for call in peer.sendall.call_args_list)
+    assert sent.count(b"POST ") == 1
+    assert b"POST /api/v2.0/app/upgrade_summary " in sent
+
+
+def test_image_only_update_no_catalog_preview(peer):
+    row = dict(APP, upgrade_available=False, image_updates_available=True,
+               state="STOPPED", active_workloads={})
+    reply(peer, [row])
+    assert load_truenas().updates()["count"] == 1
+    reply(peer, [row])
+    assert load_truenas().update_details("media")["image_updates_available"]
+    assert peer.sendall.call_count == 2
+
+
+@pytest.mark.parametrize("method,identifier", [("app.redeploy", 7), ("app.stop", 8), ("pool.export", 7)])
+def test_job_scope(peer, method, identifier):
+    reply(peer, [dict(id=identifier, method=method, state="FAILED", error="private", arguments=["private"])])
+    result = read_tool("get_truenas_job_status", job_id=7)
+    assert b"GET /api/v2.0/core/get_jobs?id=7&limit=1 " in peer.sendall.call_args.args[0]
+    if method == "app.redeploy":
+        assert result.data == dict(job_id=7, method=method, state="FAILED")
+    else:
+        assert "App job unavailable" in str(result)
+    assert "private" not in str(result)
+
+
+@pytest.mark.parametrize("name,args", [
+    ("get_truenas_app_status", {"app": "../config"}),
+    ("get_truenas_app_update_details", {"app": "media", "options": {}}),
+    ("get_truenas_job_status", {"job_id": True}),
+])
+def test_invalid_read_parameters(peer, name, args):
+    assert read_tool(name, **args).error
+    peer.sendall.assert_not_called()

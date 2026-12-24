@@ -7,6 +7,14 @@ from clanker_on_call.tools.registry import Observation
 from clanker_on_call.tools.sanitize import clean
 
 FIELDS = {
+    "get_truenas_app_status": ("name", "state", "human_version", "status_code"),
+    "get_truenas_app_update_details": ("name", "human_version", "upgrade_human_version", "upgrade_available",
+                                       "image_updates_available", "latest_version", "status_code"),
+    "get_truenas_job_status": ("job_id", "method", "state", "status_code"),
+    "get_jellyfin_external_health": ("healthy", "status_code", "duration_ms", "code"),
+    "get_jellyfin_playback": ("sessions", "occupied", "status_code"),
+    "redeploy_jellyfin": ("outcome", "job_id", "verification", "status_code"),
+    "refresh_jellyfin_guide": ("outcome", "verification", "status_code"),
     "get_truenas_health": ("healthy", "state", "code", "status_code"),
     "get_truenas_apps": ("count", "code", "status_code"),
     "get_truenas_app_updates": ("count", "code", "status_code"),

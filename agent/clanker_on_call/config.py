@@ -15,7 +15,7 @@ from clanker_on_call.monitoring.checks.health import HdHomerunProbe, JellyfinPro
 from clanker_on_call.monitoring.checks.runner import Check
 from clanker_on_call.monitoring.scheduler import Schedule
 from clanker_on_call.services.hdhomerun import HdHomerunClient
-from clanker_on_call.services.jellyfin import JellyfinClient
+from clanker_on_call.services.jellyfin import JellyfinClient, JellyfinExternal
 from clanker_on_call.services.truenas import TrueNasClient
 from clanker_on_call.tools import truenas
 from clanker_on_call.services.vm import UbuntuMcpClient
@@ -23,7 +23,9 @@ from clanker_on_call.services.xmltv import XMLTVFile
 from clanker_on_call.tools.hdhomerun import HdHomerunHealthTool
 from clanker_on_call.tools.jellyfin import (
     JellyfinGuideCoverageTool,
+    JellyfinExternalHealthTool,
     JellyfinHealthTool,
+    JellyfinPlaybackTool,
     JellyfinRefreshStatusTool,
 )
 from clanker_on_call.tools.registry import Registry, Tool, ToolSpec
@@ -32,7 +34,7 @@ from clanker_on_call.tools.xmltv import ExportLogsTool, XmltvCoverageTool, Xmltv
 
 DEFAULT_DAILY_RUNS = "20"
 CONFIRMATION_SECONDS = {
-    "jellyfin": 15, "truenas": 30, "hdhomerun": 15, "export": 30, "xmltv-file": 60, "jellyfin-guide": 60,
+    "jellyfin": 15, "jellyfin-external": 15, "truenas": 30, "hdhomerun": 15, "export": 30, "xmltv-file": 60, "jellyfin-guide": 60,
 }
 
 
@@ -72,14 +74,18 @@ def load_schedule(name: str, fallback: float) -> Schedule:
 
 
 def dashboard_url() -> str:
+    return https_origin("CLANKER_DASHBOARD_URL")
+
+
+def https_origin(setting: str) -> str:
     """Accept a bare HTTPS origin only. Never construct links from request headers."""
-    value = get_setting("CLANKER_DASHBOARD_URL", "")
+    value = get_setting(setting, "")
     if not value:
         return ""
     label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
     match = re.fullmatch(rf"https://{label}(?:\.{label})*(?::([0-9]{{1,5}}))?/?", value, re.I | re.ASCII)
     if not match or not 1 <= int(match[1] or 443) <= 65535 or len(value) > 268:
-        raise SettingError("CLANKER_DASHBOARD_URL must be an HTTPS origin without a path")
+        raise SettingError(f"{setting} must be an HTTPS origin without a path")
     return value.rstrip("/")
 
 
@@ -132,13 +138,19 @@ def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
     jellyfin = cache(load_jellyfin)
     vm = cache(load_vm)
     factories = {
+        JellyfinPlaybackTool.spec: lambda: JellyfinPlaybackTool(jellyfin()),
         JellyfinHealthTool.spec: lambda: JellyfinHealthTool(jellyfin()),
         JellyfinGuideCoverageTool.spec: lambda: JellyfinGuideCoverageTool(jellyfin(), load_guide_channels()),
         JellyfinRefreshStatusTool.spec: lambda: JellyfinRefreshStatusTool(jellyfin()),
         XmltvStatus.spec: lambda: XmltvStatus(vm()),
     }
+    if origin := https_origin("JELLYFIN_EXTERNAL_URL"):
+        factories[JellyfinExternalHealthTool.spec] = lambda: JellyfinExternalHealthTool(JellyfinExternal(origin))
     if get_setting("TRUENAS_URL", ""):
         nas = cache(load_truenas)
+        factories[truenas.STATUS] = lambda: truenas.TrueNasTool(truenas.STATUS, nas().app_status)
+        factories[truenas.DETAILS] = lambda: truenas.TrueNasTool(truenas.DETAILS, nas().update_details)
+        factories[truenas.JOB] = lambda: truenas.TrueNasTool(truenas.JOB, nas().job_status)
         factories[truenas.HEALTH] = lambda: truenas.TrueNasTool(truenas.HEALTH, nas().probe_health)
         factories[truenas.APPS] = lambda: truenas.TrueNasTool(truenas.APPS, nas().apps)
         factories[truenas.UPDATES] = lambda: truenas.TrueNasTool(truenas.UPDATES, nas().updates)
@@ -173,6 +185,8 @@ def load_checks() -> list[Check]:
         JellyfinProbe(jellyfin),
         ExportCheck("export", load_vm()),
     ]
+    if origin := https_origin("JELLYFIN_EXTERNAL_URL"):
+        checks.append(JellyfinProbe(JellyfinExternal(origin), "jellyfin-external"))
     if tuner := load_hdhomerun():
         checks.append(HdHomerunProbe(tuner))
     if get_setting("TRUENAS_URL", ""):

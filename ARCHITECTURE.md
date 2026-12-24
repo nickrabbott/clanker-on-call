@@ -17,7 +17,7 @@ from SQLite and never enter the model context. The ChatGPT preview only
 allows checking output usage after each turn, before dispatch.
 Only the server process exposes a dashboard. The bare
 Python module still supports the original checks-only mode. Server polling
-supports opt-in Slack alerts. External alert ingestion and remediation remain future work.
+supports opt-in Slack alerts. External alert ingestion remains future work.
 
 The standalone `doctor` and `tools run` commands share the same tool factories,
 GuideReads policy, argument validation, dispatch and limits. They never create
@@ -33,7 +33,7 @@ flowchart TD
     C --> D[Bounded investigation]
     D --> E[Build context]
     E --> F[Model session]
-    F -->|Requested reads| G[Dispatcher]
+    F -->|Requested tools| G[Dispatcher]
     G --> H{Valid and authorized?}
     H -->|Yes| I[Tool and service client]
     H -->|No| J[Sanitized observation]
@@ -64,13 +64,13 @@ Paths below are relative to `agent/clanker_on_call/`.
 | `incidents/lifecycle.py`, `incidents/store.py` | Pure transitions and durable per-check state, written with each poll snapshot |
 | `agent/models.py` | Model session protocol, context, turn, report and investigation outcome contracts |
 | `agent/context.py`, `prompts/oncall.md` | Bounded incident context and trusted instructions |
-| `agent/loop.py` | Read-only investigation. Owns cumulative budgets and model/tool iteration. |
+| `agent/loop.py` | Bounded investigation. Owns cumulative budgets and model/tool iteration. |
 | `providers/provision.py` | Operator-only SSH provisioning for a separate NAS session. Never registered as an agent tool. |
 | `providers/chatgpt.py`, `providers/openai.py` | Local ChatGPT plan sign-in, session renewal and Responses API investigations |
 | `providers/anthropic.py` | Session adapter for SDK-specific messages, tool schemas, stop reasons and token accounting |
 | `tools/registry.py` | Tool protocol, schemas, read registry type, calls and observations |
 | `tools/dispatcher.py` | The single execution boundary for model-requested operations. |
-| `policies/permissions.py` | Explicit guide reads and deny-all policy. |
+| `policies/permissions.py` | Read grants, run-scoped Jellyfin grants and deny-all policy. |
 | `runtime.py`, `history.py` | Monitoring coordination, admission limit and SQLite history |
 | `monitoring/scheduler.py` | Per-check timing, concurrency and adaptive confirmation intervals |
 | `web.py`, `dashboard.html`, `dashboard_access.py` | Incident and report views, manual launch authorization |
@@ -150,18 +150,18 @@ Delivery failures leave both the saved report and incident state unchanged.
 1. Start with one Incident and create a fresh Model session. Share service
    clients where practical. Never reuse conversation history across incidents.
 2. Supply trusted instructions separately from incident evidence. Include
-   only authorized read specs in the tool catalog. Each adapter appends a new result once to
+   only authorized tool specs in the tool catalog. Each adapter appends a new result once to
    its in-memory history and resends the relevant history on later turns.
 3. A Turn contains either a batch of ToolCalls or a terminal Outcome.
    Account for all calls in a batch and all model usage, including retries.
    Bound wall time with a monotonic deadline. A per-call timeout cannot extend
    the incident deadline. Blocking clients also need native I/O timeouts.
 4. For each request, look up the explicit registry entry, validate against
-   its Arguments model and check the tool name against GuideReads.
+   its Arguments model and check the tool name against the active policy.
    Configured clients determine the target services. Reject missing
    grants, malformed arguments and unknown tools. Never expose generic MCP
    dispatch, arbitrary shell, unrestricted queries or arbitrary destinations.
-5. Convert reads and failures into bounded Observations. Keep IDs unique
+5. Convert results and failures into bounded Observations. Keep IDs unique
    within the investigation. Redact credentials and raw exceptions before
    logging or sending data to the model. Treat every external string as
    untrusted, including old reports and check summaries.
@@ -171,6 +171,58 @@ Delivery failures leave both the saved report and incident state unchanged.
 7. Validate report references against actual observations. A completed
    report can recommend action. Only the application can authorize actions,
    send notifications or close an incident after fresh recovery evidence.
+
+## Independent Jellyfin paths
+
+The direct API and optional HTTPS ingress have distinct checks, clocks,
+observations and incident IDs. A healthy direct path never hides a proxy
+outage. The HTTPS probe has no credentials and its incident can only
+investigate. Only direct availability incidents qualify for redeployment.
+
+## Jellyfin availability remediation
+
+The optional redeploy tool takes no arguments. Only a monitor run for
+`jellyfin` can receive it. A fixed TrueNAS POST submits a redeploy of the
+catalog app named `jellyfin`. Other apps, upgrades and raw container access
+are outside this capability. The executor independently checks app state,
+direct health and aggregate playback. An approval requirement is persisted
+on the incident and cannot be lifted by another model request. The owner
+handles gated operations manually. Both Jellyfin grants share the 15-minute
+cooldown and the same durable verification path. The monitor checks Jellyfin
+health after redeploy, independently of the TrueNAS job submission.
+
+## Scoped guide remediation
+
+A server operator can grant one additional capability to a monitor run linked
+to an open Jellyfin guide incident. The runtime builds a private catalog for
+that run. The model decides whether to act. There is no coverage comparison
+or diagnosis rule in the executor. The client resolves a single idle
+RefreshGuide task and the model supplies no parameters.
+
+After lookup, a SQLite write transaction rechecks the open incident and
+running monitor reservation, applies a 15-minute cooldown across incidents,
+and records a reservation before the POST. Every reservation consumes the
+attempt even if the process stops or the response is lost. The incident
+timeline records outcomes independently of model completion. HTTP acceptance
+cannot close an incident. Existing scheduled checks handle verification and
+recovery. Jellyfin can independently start a scheduled task between lookup
+and POST. There is no distributed lock with Jellyfin.
+
+### Verification and follow-up
+
+The same transaction that reserves an action creates a verification record
+with the check baseline, run ID and deadline. The scheduler accelerates only
+the affected check while the action is possible or pending. Each new sample
+updates verification alongside the incident state. Recovery needs the normal
+healthy streak. A missed deadline means recovery is unverified, which can
+include lost visibility. An explicit rejection skips the wait.
+
+On a fresh unsuccessful observation, an unverified incident can reserve
+one separate read-only investigation. The reservation and state update
+commit together. Busy or quota-limited attempts can retry admission later.
+The model gets the original measurement, action, timestamp, delivery outcome
+and current measurement. It can gather new evidence and advise on escalation.
+Only checks close the incident, including late recovery after the review.
 
 ## Reference incident
 
@@ -189,13 +241,18 @@ into a definitive diagnosis.
 
 ## Deployment and trust
 
+The local `agent/dev` launcher loads infrastructure, credentials and Clanker
+settings from separate ignored files through uv. The application still
+receives environment variables and file references. Compose retains its
+separate deployment configuration and read-only secrets mount.
+
 Keep one Python application and the existing Ubuntu MCP service. MCP is a
 transport behind a named service adapter. The server's current shared bearer
 token also permits writes over plain HTTP. Validate network isolation and
 credential scope before unattended use. Running on TrueNAS shares its failure
 domain, so complete NAS loss needs independent monitoring.
 
-Defer queues, historical retrieval, webhook servers and remediation executors
+Defer queues, historical retrieval, webhook servers and generic remediation executors
 until a milestone needs them. SQLite under /data stores checks and reports.
 Store verified facts separately from model hypotheses and approved runbooks.
 
@@ -206,7 +263,7 @@ linked investigation independently of the dashboard’s 20 most recent runs.
 
 Each turn and completed tool call updates the SQLite event list. The first
 turn records the model. Duration is estimated from reservation to final turn.
-The dashboard groups reads by turn and matches report evidence IDs to calls.
+The dashboard groups calls by turn and matches report evidence IDs to calls.
 Only fields selected by `tools/evidence.py` enter evidence snapshots. The
 2 KiB limit applies per call. Journal text and full responses are excluded.
 Snapshots expire with the run according to CLANKER_HISTORY_DAYS (default 30).
@@ -218,3 +275,28 @@ connection before sending credentials. Fixed GET routes read system state
 and app inventory. Only selected app metadata reaches tools. The scheduler
 samples system readiness independently of app state. A pin mismatch follows
 the UNKNOWN incident policy and preserves a fixed diagnostic for Slack.
+
+Parameterized diagnostics select one installed app or one app lifecycle
+job. Container details exclude mounts and configuration. Job results omit
+arguments, output and exception text. The read-only upgrade preview uses
+POST to the fixed app/upgrade_summary endpoint. Catalog text is bounded
+and untrusted. The model has no upgrade capability.
+
+### Operational notifications
+
+The monitor delivery worker sends deployment and remediation messages
+through the selected notification provider. A healthy startup snapshot
+allows a single SQLite reservation per environment and version transition.
+The image reads the release version from its bundled project metadata.
+
+Verification transitions queue a remediation notice in the sample
+transaction when notifications are enabled. A later recovery supersedes
+any outstanding unverified notice. Each state gets up to three attempts
+across restarts. Delivery runs outside database transactions. Request
+acceptance and observed recovery are reported separately. Neither proves
+the action caused the recovery.
+
+The beta redeployment rehearsal drives the incident store and verification
+with synthetic samples in a temporary database. It simulates acceptance
+without constructing a remediation tool. Only the labeled final message
+leaves the rehearsal through the beta provider.

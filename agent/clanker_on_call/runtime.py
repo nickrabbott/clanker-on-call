@@ -15,7 +15,7 @@ from clanker_on_call.agent.loop import investigate
 from clanker_on_call.agent.models import StopReason
 from clanker_on_call.config import (
     DEFAULT_DAILY_RUNS, Limits, SettingError, dashboard_url, get_setting,
-    investigation_tools, load_checks, load_schedule, model_provider,
+    investigation_tools, load_checks, load_jellyfin, load_truenas, load_schedule, model_provider,
 )
 from clanker_on_call.history import History
 from clanker_on_call.incidents.models import Incident, IncidentState
@@ -23,10 +23,13 @@ from clanker_on_call.incidents.policy import resolve_policy
 from clanker_on_call.notifications import NotificationProvider
 from clanker_on_call.notifications.messages import investigation_notice
 from clanker_on_call.notifications.incidents import deliver_pending
+from clanker_on_call.notifications.operations import announce_deployment, deliver_remediations, release_version
 from clanker_on_call.notifications.slack import SlackWebhook
 from clanker_on_call.monitoring.checks.runner import Status
 from clanker_on_call.monitoring.scheduler import Scheduler
-from clanker_on_call.policies.permissions import GuideReads
+from clanker_on_call.policies.permissions import GuideReads, JellyfinPolicy
+from clanker_on_call.tools.redeploy import RedeployJellyfin
+from clanker_on_call.tools.refresh import RefreshGuide
 from clanker_on_call.providers.anthropic import AnthropicModel
 from clanker_on_call.tools.sanitize import redact
 
@@ -36,6 +39,8 @@ def positive(key, default):
 
 
 class Runtime:
+    allow_refresh = False
+    allow_redeploy = False
     suppress_notifications = False
     webhook_setting = "SLACK_WEBHOOK_URL"
 
@@ -43,6 +48,10 @@ class Runtime:
         self.history = History(get_setting("CLANKER_DATA", "./data"), positive("CLANKER_HISTORY_DAYS", "30"))
         self.interval = positive("CHECK_INTERVAL", "3600")
         self.auto = get_setting("CLANKER_AUTO", "false").lower() == "true"
+        self.allow_redeploy = get_setting("CLANKER_ALLOW_JELLYFIN_REDEPLOY", "false").lower() == "true"
+        if self.allow_redeploy and not get_setting("TRUENAS_URL", ""):
+            raise SettingError("Jellyfin redeployment requires TRUENAS_URL")
+        self.allow_refresh = get_setting("CLANKER_ALLOW_GUIDE_REFRESH", "false").lower() == "true"
         self.limits = Limits.from_env()
         self.daily = positive("CLANKER_DAILY_RUNS", DEFAULT_DAILY_RUNS)
         self.checks = load_checks()
@@ -102,10 +111,20 @@ class Runtime:
             self.history.update(incident, events)
 
         try:
+            tools, policy = self.tools, GuideReads()
+            if reserved and incident_id and incident.source == "monitor" and self.auto:
+                action = None
+                if self.allow_refresh and incident.resource == "jellyfin-guide":
+                    action = RefreshGuide(load_jellyfin(), self.history, incident_id, str(incident.id))
+                if self.allow_redeploy and incident.resource == "jellyfin":
+                    action = RedeployJellyfin(load_jellyfin(), load_truenas(), self.history, incident_id, str(incident.id))
+                if action:
+                    tools = {**tools, action.spec.name: action}
+                    policy = JellyfinPolicy(str(incident.id), incident.resource)
             async with connect() as client:
                 outcome = await investigate(
-                    incident, model=adapter(client, model, secrets), registry=self.tools,
-                    policy=GuideReads(), limits=self.limits, trace=trace, secrets=secrets,
+                    incident, model=adapter(client, model, secrets), registry=tools,
+                    policy=policy, limits=self.limits, trace=trace, secrets=secrets,
                     guidance=redact(guidance[:1024], secrets) if incident.source == "manual" else "",
                 )
             report = outcome.report.model_dump() if outcome.report else None
@@ -137,7 +156,15 @@ class Runtime:
             provider = self.notification_provider()
             if not provider:
                 return
-            await provider.send(investigation_notice(run_id, incident_id, report, dashboard_url()))
+            refresh = redeploy = None
+            if (self.allow_refresh or self.allow_redeploy) and incident_id:
+                item = self.history.incident(incident_id)
+                for event in item["events"] if item else ():
+                    if event["detail"] == f"Run {run_id}" and event["event"].startswith("guide refresh "):
+                        refresh = event["event"].removeprefix("guide refresh ")
+                    if event["detail"].startswith(f"Run {run_id}") and event["event"].startswith("Jellyfin redeploy "):
+                        redeploy = event["event"].removeprefix("Jellyfin redeploy ")
+            await provider.send(investigation_notice(run_id, incident_id, report, dashboard_url(), refresh, redeploy))
         except Exception as error:
             logging.warning("Investigation %s notification unconfirmed (%s)", run_id, type(error).__name__)
         else:
@@ -154,18 +181,72 @@ class Runtime:
         provider = self.notification_provider()
         origin = dashboard_url()
         self.schedules = {name: load_schedule(name, self.interval) for name in policies}
-        scheduler = Scheduler(self.checks, self.schedules)
+        scheduler = self.scheduler = Scheduler(self.checks, self.schedules)
+        candidates = {}
         latest = {}
         pending_delivery = set()
         ready = asyncio.Event()
 
+        announce = provider is not None and get_setting("CLANKER_NOTIFY_DEPLOY", "false").lower() == "true"
+
         async def deliver():
+            nonlocal announce
             while True:
                 await ready.wait()
                 ready.clear()
                 names = pending_delivery.copy()
                 pending_delivery.clear()
                 await deliver_pending(self.history, provider, names, origin)
+                await deliver_remediations(self.history, provider, names, origin)
+                if announce and latest.keys() == policies.keys() and all(
+                    result.status == Status.OK for result in latest.values()
+                ):
+                    announce = False
+                    await announce_deployment(
+                        self.history, provider, origin,
+                        "Beta" if self.webhook_setting == "BETA_SLACK_WEBHOOK_URL" else "Production",
+                        release_version(), auto=self.auto, refresh=self.allow_refresh, redeploy=self.allow_redeploy,
+                    )
+
+        def coordinate(result, state):
+            name = result.check
+            verification = self.history.verification_for(name)
+            if verification and verification.state == "pending":
+                scheduler.verifying.add(name)
+                return
+            if not self.auto or state != IncidentState.OPEN:
+                return
+            if verification:
+                if verification.state != "unverified":
+                    return
+                identifier = verification.incident
+                summary = verification.summary(result.status.value, result.summary)
+                incident = Incident("verification", name, summary, (result,))
+                blocked = self.history.reserve(
+                    incident, identifier, self.daily, self.limits.deadline_seconds,
+                    incident_id=identifier, request_id=f"verification:{identifier}",
+                )
+                if blocked:
+                    logging.info("Verification follow-up deferred (%s)", blocked)
+                    if blocked == "busy":
+                        scheduler.verifying.add(name)
+                    return
+            else:
+                if name in candidates and not candidates[name].done():
+                    scheduler.verifying.add(name)
+                    return
+                summary = f"{name} {result.status.value}. Latest check: {result.summary}"
+                incident = Incident("monitor", name, summary, (result,))
+                identifier = self.history.reserve_open(incident, self.daily, self.limits.deadline_seconds)
+                if not identifier:
+                    return
+            logging.info("Starting %s investigation %s for incident %s", incident.source, incident.id, identifier)
+            task = tasks.create_task(self.finish_reserved(incident, "", identifier))
+            # Avoid sleeping through an action started just after this callback.
+            if not verification and ((self.allow_refresh and name == "jellyfin-guide")
+                                     or (self.allow_redeploy and name == "jellyfin")):
+                candidates[name] = task
+                scheduler.verifying.add(name)
 
         def record(result):
             name = result.check
@@ -186,13 +267,9 @@ class Runtime:
             if provider:
                 pending_delivery.add(name)
                 ready.set()
-            if self.auto and states[name] == IncidentState.OPEN:
-                # Reserve before refreshing OAuth. Busy checks retry on their next sample.
-                incident = Incident("monitor", name, f"{name} {result.status.value}",
-                                    (replace(result, summary=detail),))
-                identifier = self.history.reserve_open(incident, self.daily, self.limits.deadline_seconds)
-                if identifier:
-                    tasks.create_task(self.finish_reserved(incident, "", identifier))
+            scheduler.verifying.discard(name)
+            if states[name] in (IncidentState.OPEN, IncidentState.RECOVERING):
+                coordinate(replace(result, summary=detail), states[name])
             return states[name]
 
         async with asyncio.TaskGroup() as tasks:

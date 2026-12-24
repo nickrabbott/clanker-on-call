@@ -11,6 +11,12 @@ PROMPT = (Path(__file__).parents[1] / "prompts/oncall.md").read_text()
 def build_context(incident: Incident, observations: tuple[Observation, ...], *,
                   guidance: str = "", xmltv_available: bool = True) -> Context:
     instructions = PROMPT
+    if incident.source == "verification":
+        instructions += (
+            "\nThis is a read-only follow-up. Reassess the previous action using fresh evidence. "
+            "Summarize what was attempted, what worked, what remains unresolved or unknown, "
+            "and any further safe options or owner intervention. Do not repeat the action.\n"
+        )
     if not xmltv_available:
         instructions += ("\nDirect XMLTV coverage is unavailable. Report production XMLTV "
                          "coverage as unknown. Export success alone cannot establish coverage.\n")

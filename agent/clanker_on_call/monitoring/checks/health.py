@@ -21,7 +21,8 @@ class JellyfinProbe:
 
     name = "jellyfin"
 
-    def __init__(self, client):
+    def __init__(self, client, name="jellyfin"):
+        self.name = name
         self.client = client
 
     def check(self):

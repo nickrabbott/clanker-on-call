@@ -6,6 +6,7 @@ import time
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+from clanker_on_call.incidents import verification
 from clanker_on_call.incidents.store import SCHEMA, incident_summary, observe
 
 
@@ -16,8 +17,10 @@ class History:
         path.mkdir(parents=True, exist_ok=True)
         self.path = path / "clanker.sqlite3"
         with self.connect() as db:
-            db.executescript(SCHEMA)
+            db.executescript(SCHEMA + verification.SCHEMA)
             db.executescript("""
+                CREATE TABLE IF NOT EXISTS deployments (
+                    environment TEXT PRIMARY KEY, version TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS snapshots (
                     id INTEGER PRIMARY KEY, at REAL, checks TEXT, fingerprint TEXT);
                 CREATE INDEX IF NOT EXISTS snapshot_time ON snapshots(at);
@@ -109,6 +112,67 @@ class History:
             return {**incident_summary(row), "events": [dict(event) for event in events],
                     "runs": [dict(run) for run in runs]}
 
+    def verification_for(self, check: str) -> verification.Verification | None:
+        with self.connect() as db:
+            row = db.execute("""
+                SELECT v.incident,v.action,v.outcome,v.baseline,v.state,v.started,v.deadline FROM verification v
+                JOIN check_incidents c ON c.id=v.incident WHERE c.name=? AND c.resolved IS NULL
+            """, (check,)).fetchone()
+            return verification.Verification(**dict(row)) if row else None
+
+    def claim_refresh(self, identifier: str, run_id: str) -> str | None:
+        return self.claim_action(identifier, run_id, "refresh_jellyfin_guide")
+
+    def claim_action(self, identifier: str, run_id: str, action: str) -> str | None:
+        """Commit before POST. An interrupted request consumes the attempt."""
+        check, label = {
+            "refresh_jellyfin_guide": ("jellyfin-guide", "guide refresh"),
+            "redeploy_jellyfin": ("jellyfin", "Jellyfin redeploy"),
+        }[action]
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("""
+                SELECT c.payload,r.summary FROM check_incidents c JOIN incident_runs l ON l.incident_id=c.id
+                JOIN runs r ON r.id=l.run_id WHERE c.id=? AND c.name=?
+                AND r.id=? AND r.source='monitor' AND r.state='running'
+                AND l.request_id='monitor:' || c.id
+            """, (identifier, check, run_id)).fetchone()
+            if not row or incident_summary(row)["state"] != "open":
+                return "No active authorized incident"
+            now = time.time()
+            if db.execute("SELECT 1 FROM incident_events WHERE incident=? AND event='Jellyfin redeploy requires approval'",
+                          (identifier,)).fetchone():
+                return "Human approval required"
+            if action == "redeploy_jellyfin" and incident_summary(row)["last_status"] != "failing":
+                return "Human approval required for unknown health"
+            if db.execute("""SELECT 1 FROM verification WHERE incident=? OR started>?""",
+                          (identifier, now - 900)).fetchone():
+                return "Jellyfin action already attempted or cooling down"
+            db.execute("""INSERT INTO verification(incident,run_id,action,outcome,started,deadline,baseline)
+                          VALUES(?,?,?,'unconfirmed',?,?,?)""",
+                       (identifier, run_id, action, now, now + verification.WINDOW_SECONDS, row["summary"][:512]))
+            db.execute("""INSERT INTO incident_events(incident,at,event,detail) VALUES(?,?,?,?)""",
+                       (identifier, now, f"{label} reserved", f"Run {run_id}"))
+
+    def record_refresh(self, identifier: str, run_id: str, outcome: str):
+        self.record_action(identifier, run_id, outcome)
+
+    def record_action(self, identifier: str, run_id: str, outcome: str):
+        with self.connect() as db:
+            row = db.execute("""UPDATE verification SET outcome=? WHERE incident=? AND run_id=?
+                              RETURNING action""", (outcome, identifier, run_id)).fetchone()
+            if row:
+                label = "guide refresh" if row["action"] == "refresh_jellyfin_guide" else "Jellyfin redeploy"
+                db.execute("""INSERT INTO incident_events(incident,at,event,detail) VALUES(?,?,?,?)""",
+                           (identifier, time.time(), f"{label} {outcome}", f"Run {run_id}"))
+
+    def require_approval(self, identifier, run_id, reason):
+        with self.connect() as db:
+            db.execute("""INSERT INTO incident_events(incident,at,event,detail)
+                          SELECT ?,?,'Jellyfin redeploy requires approval',? WHERE NOT EXISTS
+                          (SELECT 1 FROM incident_events WHERE incident=? AND event='Jellyfin redeploy requires approval')""",
+                       (identifier, time.time(), f"Run {run_id} · {reason}", identifier))
+
     def reserve_open(self, incident, daily_limit, deadline) -> str | None:
         """Claim at most one automatic attempt per confirmed incident."""
         with self.connect() as db:
@@ -132,7 +196,7 @@ class History:
                 row = db.execute("SELECT payload FROM check_incidents WHERE id=?", (incident_id,)).fetchone()
                 if not row or not incident_summary(row)["opened_at"]:
                     return "incident unavailable"
-                if incident.source == "monitor" and incident_summary(row)["state"] != "open":
+                if incident.source in ("monitor", "verification") and incident_summary(row)["state"] != "open":
                     return "incident unavailable"
                 if db.execute("SELECT 1 FROM incident_runs WHERE request_id=?", (request_id,)).fetchone():
                     return "duplicate"
@@ -154,8 +218,16 @@ class History:
             count = db.execute("SELECT count(*) FROM runs WHERE at >= ?", (now - 86400,)).fetchone()[0]
             if count >= daily_limit:
                 return "daily limit"
+            if incident.source == "verification":
+                claimed = db.execute("""UPDATE verification SET state='followed_up'
+                    WHERE incident=? AND state='unverified'""", (incident_id,))
+                if not claimed.rowcount:
+                    return "follow-up unavailable"
             db.execute("INSERT INTO runs(id,at,source,fingerprint,summary,state) VALUES(?,?,?,?,?,'running')",
                        (str(incident.id), now, incident.source, fingerprint, incident.summary))
+            if incident.source == "verification":
+                db.execute("INSERT INTO incident_events(incident,at,event,detail) VALUES(?,?,?,?)",
+                           (incident_id, now, "verification follow-up", f"Run {incident.id}"))
             if incident_id:
                 db.execute("INSERT INTO incident_runs(run_id,incident_id,request_id) VALUES(?,?,?)",
                            (str(incident.id), incident_id, request_id))

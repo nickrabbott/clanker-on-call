@@ -42,7 +42,7 @@ class Tool(Protocol):
     def spec(self) -> ToolSpec: ...
 
     async def execute(self, arguments: Arguments) -> JsonValue:
-        """Read from a service using validated arguments. Return untrusted data."""
+        """Execute with validated arguments. Return untrusted data."""
         ...
 
 

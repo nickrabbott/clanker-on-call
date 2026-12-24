@@ -1,4 +1,4 @@
-"""Fixed TrueNAS SCALE 24.10 REST reads over a pinned TLS connection."""
+"""Fixed TrueNAS SCALE 24.10 REST operations over a pinned TLS connection."""
 
 import hashlib
 import hmac
@@ -6,10 +6,13 @@ import http.client
 import json
 import re
 import ssl
+from collections.abc import Callable
 from contextlib import closing
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
+
+from clanker_on_call.tools.sanitize import redact
 
 
 class _App(BaseModel):
@@ -20,6 +23,29 @@ class _App(BaseModel):
     human_version: str
     upgrade_available: bool
     custom_app: bool
+    latest_version: str | None = None
+    image_updates_available: bool | None = None
+
+
+class _Container(BaseModel):
+    model_config = ConfigDict(strict=True)
+    service_name: str
+    state: str
+
+
+class _Workloads(BaseModel):
+    model_config = ConfigDict(strict=True)
+    containers: int
+    container_details: list[_Container]
+
+
+class _Upgrade(BaseModel):
+    model_config = ConfigDict(strict=True)
+    latest_version: str
+    latest_human_version: str
+    upgrade_version: str
+    upgrade_human_version: str
+    changelog: str | None = None
 
 
 _apps = TypeAdapter(list[_App])
@@ -60,22 +86,74 @@ class TrueNasClient:
         self.pin = bytes.fromhex(fingerprint.replace(":", ""))
         self._key = key
 
-    def _read(self, path: str) -> dict:
+    def redeploy_jellyfin(self, ready: Callable[[], bool]) -> dict:
+        """Submit exactly one app.redeploy job. No model-selected app or payload."""
+        return self._request("app/redeploy", ready=ready)
+
+    def _request(self, path: str, *, ready=None, app=None, job_id=None) -> dict:
         try:
             with closing(_PinnedConnection(self.host, self.port, self.pin)) as conn:
-                conn.request("GET", "/api/v2.0/" + path, headers={"Authorization": f"Bearer {self._key}"})
+                headers = {"Authorization": f"Bearer {self._key}"}
+                if path == "app/redeploy":
+                    conn.connect()
+                    if not ready():
+                        return {"error": "Playback check expired", "outcome": "not started"}
+                    headers["Content-Type"] = "application/json"
+                    conn.request("POST", "/api/v2.0/app/redeploy", body=b'"jellyfin"', headers=headers)
+                elif path == "app/upgrade_summary":
+                    headers["Content-Type"] = "application/json"
+                    body = json.dumps({"app_name": app, "options": {}}).encode()
+                    conn.request("POST", "/api/v2.0/app/upgrade_summary", body=body, headers=headers)
+                elif path == "core/get_jobs":
+                    conn.request("GET", f"/api/v2.0/core/get_jobs?id={job_id}&limit=1", headers=headers)
+                else:
+                    conn.request("GET", "/api/v2.0/" + path, headers=headers)
                 with conn.getresponse() as response:
-                    if response.status != 200:
+                    if response.status != 200 and not (path == "app/redeploy" and response.status == 202):
                         return {"error": f"TrueNAS HTTP {response.status}", "status_code": response.status}
                     limit = 2 * 1024 * 1024
                     body = response.read(limit + 1)
                     if len(body) > limit:
                         return {"error": "TrueNAS response too large"}
             data = json.loads(body)
+            if path == "app/redeploy":
+                if type(data) is not int or data <= 0:
+                    raise ValueError
+                return {"outcome": "accepted", "job_id": data, "verification": "pending"}
             if path == "system/state":
                 if data not in ("READY", "BOOTING", "SHUTTING_DOWN"):
                     raise ValueError
                 return {"state": data, "healthy": data == "READY"}
+            if path == "core/get_jobs":
+                if not isinstance(data, list) or len(data) != 1 or not isinstance(data[0], dict):
+                    return {"error": "App job unavailable"}
+                job = data[0]
+                if job.get("id") != job_id or job.get("method") not in (
+                    "app.start", "app.stop", "app.redeploy", "app.upgrade", "app.update", "app.rollback"
+                ):
+                    return {"error": "App job unavailable"}
+                if job.get("state") not in ("WAITING", "RUNNING", "SUCCESS", "FAILED", "ABORTED"):
+                    raise ValueError
+                return {"job_id": job_id, "method": job["method"], "state": job["state"]}
+            if path == "app/upgrade_summary":
+                summary = _Upgrade.model_validate(data).model_dump()
+                if notes := summary["changelog"]:
+                    notes = redact(notes, (self._key,))
+                    summary["changelog"] = notes[:2000]
+                    summary["changelog_truncated"] = len(notes) > 2000
+                return summary
+            if app is not None:
+                if not isinstance(data, list):
+                    raise ValueError
+                rows = [r for r in data if isinstance(r, dict) and r.get("name") == app]
+                if len(rows) != 1:
+                    return {"error": "App unavailable"}
+                result = _App.model_validate(rows[0]).model_dump()
+                workloads = rows[0].get("active_workloads")
+                result["active_workloads"] = None
+                if workloads is not None and workloads != {}:
+                    result["active_workloads"] = _Workloads.model_validate(workloads).model_dump()
+                return result
             apps = _apps.validate_python(data)
             return {"apps": [app.model_dump() for app in apps], "count": len(apps)}
         except _PinMismatch:
@@ -88,14 +166,30 @@ class TrueNasClient:
             return {"error": "Invalid TrueNAS response"}
 
     def probe_health(self) -> dict:
-        return self._read("system/state")
+        return self._request("system/state")
 
     def apps(self) -> dict:
-        return self._read("app")
+        return self._request("app")
+
+    def app_status(self, app: str) -> dict:
+        return self._request("app", app=app)
+
+    def update_details(self, app: str) -> dict:
+        current = self.app_status(app)
+        if "error" in current:
+            return current
+        current.pop("active_workloads")
+        if not current["upgrade_available"]:
+            return current
+        preview = self._request("app/upgrade_summary", app=app)
+        return {**current, **preview}
+
+    def job_status(self, job_id: int) -> dict:
+        return self._request("core/get_jobs", job_id=job_id)
 
     def updates(self) -> dict:
         result = self.apps()
         if "error" in result:
             return result
-        updates = [app for app in result["apps"] if app["upgrade_available"]]
+        updates = [app for app in result["apps"] if app["upgrade_available"] or app["image_updates_available"]]
         return {"apps": updates, "count": len(updates)}

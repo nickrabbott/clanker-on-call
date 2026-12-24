@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pydantic import JsonValue
 
 from clanker_on_call.services.errors import ServiceError
-from clanker_on_call.services.jellyfin import JellyfinClient
+from clanker_on_call.services.jellyfin import JellyfinClient, JellyfinExternal
 from clanker_on_call.tools.registry import Arguments, ToolSpec
 from clanker_on_call.tools.xmltv import guide_coverage
 
@@ -22,7 +22,7 @@ async def _read(operation: Callable[[], dict]) -> JsonValue:
 class JellyfinHealthTool:
     spec = ToolSpec(
         name="get_jellyfin_health",
-        description="Probe Jellyfin health. Null health means the result is inconclusive.",
+        description="Probe direct Jellyfin API health. Null health means the result is inconclusive.",
     )
 
     def __init__(self, client: JellyfinClient):
@@ -79,3 +79,30 @@ class JellyfinRefreshStatusTool:
 
     async def execute(self, arguments: Arguments) -> JsonValue:
         return await _read(self._status)
+
+
+class JellyfinPlaybackTool:
+    spec = ToolSpec("get_jellyfin_playback", "Count Jellyfin sessions and occupied sessions, including paused playback.")
+
+    def __init__(self, client: JellyfinClient):
+        self.client = client
+
+    async def execute(self, arguments: Arguments) -> JsonValue:
+        try:
+            return await self.client.playback()
+        except ServiceError as error:
+            return {"error": str(error), **error.details}
+
+
+class JellyfinExternalHealthTool:
+    spec = ToolSpec(
+        "get_jellyfin_external_health",
+        "Probe the user-facing HTTPS route from Clanker. Compare with direct Jellyfin health. "
+        "A proxy error alone does not establish a Jellyfin failure.",
+    )
+
+    def __init__(self, client: JellyfinExternal):
+        self.client = client
+
+    async def execute(self, arguments: Arguments) -> JsonValue:
+        return await _read(self.client.probe_health)

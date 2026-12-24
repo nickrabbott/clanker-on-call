@@ -4,8 +4,26 @@
 
 From `agent/` use the same application and read policy that the agent uses.
 No command in this section starts polling, sends a prompt or runs remediation.
-Use the existing development environment or copy [dev.env.example](dev.env.example)
-to `../secrets/dev.env` if that file does not exist. Use `CLANKER_INCLUDE_XMLTV=false` on a Mac without a live export.
+For a fresh local setup, copy the [templates](config/) once from `agent/`.
+
+```sh
+(umask 077 && mkdir -p ../secrets/dev && for name in infra credentials clanker; do
+  cp -n "config/$name.env.example" "../secrets/dev/$name.env"
+done)
+```
+
+| Local file under `secrets/dev/` | Contents |
+|---|---|
+| `infra.env` | Hosts, ports, dashboard URL, certificate fingerprint, channels and XMLTV path |
+| `credentials.env` | API keys and paths to token and webhook files |
+| `clanker.env` | Model, schedules, thresholds, notifications and action permissions |
+
+`./dev` passes all three files to uv and forwards arguments to the CLI.
+Paths are relative to `agent/`. Duplicate keys stop startup. Shell overrides
+still take precedence. If the directory is absent, the launcher also
+accepts a legacy `../secrets/dev.env`. Compose has its own deployment settings.
+
+Use `CLANKER_INCLUDE_XMLTV=false` on a Mac without a live export.
 This skips the file check in polling and doctor, removes the tool from
 investigations and leaves Ubuntu export status and Jellyfin reads available.
 When unset, the flag defaults to true for existing deployments. Set
@@ -21,11 +39,11 @@ yield UNKNOWN. Device credentials and identifiers are never returned.
 This check cannot establish signal quality, playback or guide freshness.
 
 ```bash
-uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call tools list
-uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call doctor
-uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call tools run get_export_status
-uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call tools run get_hdhomerun_health
-uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call tools run get_jellyfin_health
+./dev tools list
+./dev doctor
+./dev tools run get_export_status
+./dev tools run get_hdhomerun_health
+./dev tools run get_jellyfin_health
 ```
 
 - `doctor` creates the local history database if absent and rolls back a test
@@ -37,7 +55,7 @@ uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call tools ru
 - `tools run NAME` prints the JSON observation. Exit 0 means execution succeeded.
   A diagnostic can successfully report a failure such as HTTP 403. Exit 1 means
   dispatch failed. Exit 2 indicates invalid CLI input or configuration. Input
-  is an optional `--args '{}'` JSON object. All current tools take no fields.
+  is an optional `--args '{}'` JSON object. Some TrueNAS tools require an app name or job ID.
   Review output before sharing it, especially journal excerpts.
 - Investigate a failed MCP read from both the Mac and the container. The Ubuntu
   installer may have allowed the NAS IP only. A failed Mac request alone does
@@ -59,7 +77,7 @@ uv run --locked python -m clanker_on_call models list
 ```
 
 Status checks the local session only. Listing contacts OpenAI without inference.
-Set these values in `../secrets/dev.env`, using a slug from the first column.
+Set these values in `../secrets/dev/clanker.env`, using a slug from the first column.
 
 ```dotenv
 MODEL_PROVIDER=openai
@@ -70,8 +88,8 @@ CLANKER_INCLUDE_LOGS=false
 ```
 
 ```bash
-uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call doctor
-uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call investigate "TV guide pipeline health check" --guidance "Assess Jellyfin coverage and the latest Ubuntu export."
+./dev doctor
+./dev investigate "TV guide pipeline health check" --guidance "Assess Jellyfin coverage and the latest Ubuntu export."
 ```
 
 Use `--guidance` only for your own instructions. Put external alert text
@@ -172,7 +190,7 @@ Viewing the dashboard never starts an investigation. Set `CLANKER_AUTO=true`
 to enable automatic investigations for ChatGPT or Anthropic. Each check must
 reach its configured incident threshold first. An existing open incident can
 trigger on its next open sample. Busy or quota-blocked checks retry admission
-on later open samples. One automatic attempt per incident is recorded across
+on later open samples. One initial automatic attempt per incident is recorded across
 restarts within history retention. Retry failed runs manually. Recovery and a
 new opening create a new incident. `--no-notify` only suppresses notifications.
 The default
@@ -197,7 +215,7 @@ yourself. Remediation is disabled.
 
 ## Beta Slack routing
 
-Set `BETA_SLACK_WEBHOOK_URL_FILE=../secrets/slack_webhook_beta` in dev.env.
+Set `BETA_SLACK_WEBHOOK_URL_FILE=../secrets/slack_webhook_beta` in `../secrets/dev/credentials.env`.
 Use `notify test --beta`, `serve --beta` or `investigate "Check the guide" --beta`.
 The flag selects the beta webhook for the process, including dashboard launches.
 It never falls back to the default webhook. Test messages always send explicitly.
@@ -246,14 +264,14 @@ inherit `CHECK_INTERVAL`. During pending and recovering incidents, `serve`
 shortens the wait to at most 15 seconds for Jellyfin health and HDHomeRun,
 30 seconds for export, and 60 seconds for each guide check. Set
 `CLANKER_CONFIRMATION_INTERVAL` to override those ceilings globally. Open
-incidents return to the normal interval until a healthy sample arrives.
+incidents return to the normal interval unless verifying a remediation.
 The checks-only command uses normal intervals without incident tracking.
 
 For example, a high-priority Jellyfin failure needs two failed samples.
 With the settings above, detection typically takes up to 30 seconds for the
 first sample plus 15 seconds for confirmation, plus request time. Loss of
 visibility needs three samples. A guide check can take up to 15 minutes
-to notice the first healthy sample after a refresh.
+to notice the first healthy sample after a scheduled Jellyfin import.
 
 Each card shows its own interval and observation age. The 24 history
 marks represent samples of that check, so the time spans vary by card.
@@ -352,9 +370,73 @@ Continue to restrict direct origin access, since reads still rely on ingress.
 Keep `CLANKER_AUTO=false` for manual-only operation. Launches consume
 model quota and share the CLI daily limit even if provider setup fails.
 
+## Jellyfin access paths
+
+Point JELLYFIN_API_HOST (JELLYFIN_HOST in the Compose interpolation file),
+JELLYFIN_API_SCHEME and JELLYFIN_API_PORT at the direct LAN service. All
+authenticated operations use that path. Optionally set JELLYFIN_EXTERNAL_URL
+to a bare HTTPS origin such as `https://media.example.org`. This adds a
+separate Jellyfin HTTPS card, incident and `get_jellyfin_external_health` tool.
+Set CLANKER_INTERVAL_JELLYFIN_EXTERNAL and CLANKER_PRIORITY_JELLYFIN_EXTERNAL
+independently. The probe reads /health without credentials or redirects.
+A 5xx indicates a failing route. Inconclusive responses, redirects and
+transport errors yield UNKNOWN. Local DNS may bypass the public tunnel.
+Test the route from inside the deployed container as well as the Mac.
+
+## Optional Jellyfin redeployment
+
+Both write grants default to false. Leave them disabled for read-only use.
+With `CLANKER_AUTO=true`, the additional `CLANKER_ALLOW_JELLYFIN_REDEPLOY=true`
+grant exposes a parameterless redeployment only on automatic Jellyfin
+availability runs. TrueNAS recreates the Jellyfin app containers. This can
+interrupt all clients. It does not upgrade apps or target other services.
+
+Before enabling, confirm the configured Jellyfin host matches the NAS host,
+the port serves the catalog app named `jellyfin`, and the API key sees all
+users' sessions. Run `tools run get_jellyfin_playback` when idle, playing
+and paused to validate the counts. No session details are returned.
+A running, non-custom app, a fresh unhealthy response and zero occupied
+sessions are required. Paused or uncertain playback, unreachable services
+and ambiguous state require human intervention. The incident records
+approval requirements. No approval button or automatic override is available.
+An idle observation expires after five seconds. A client could still start
+playback between that observation and the redeployment.
+
+The guide and availability grants share a 15-minute cooldown. Both use
+the verification process below. Neither beta routing nor notification
+suppression prevents writes.
+
+## Optional autonomous guide refresh
+
+Keep `CLANKER_ALLOW_GUIDE_REFRESH=false` to disable guide changes. Enabling
+both this flag and `CLANKER_AUTO=true` on the server lets the model request
+`refresh_jellyfin_guide` during an automatic Jellyfin guide investigation.
+An existing open incident without a prior automatic attempt may qualify at
+startup. CLI diagnostics, manual investigations and dashboard launches stay
+read-only. Neither `--beta` nor `--no-notify` disables writes.
+
+The tool selects the configured Jellyfin server's idle RefreshGuide task.
+Check its task ID format (32 hex characters), trusted network path and API
+permissions before enabling. Expect at most one request per incident and a
+15-minute cooldown. A timeout consumes the attempt. Check the incident
+timeline and task status before any manual follow-up. A 204 means accepted.
+Only subsequent healthy guide samples resolve the incident. The model may
+finish before the task does.
+
+During an eligible investigation and pending verification, the affected
+check waits at most 30 seconds between probes. Two healthy samples confirm
+recovery without another model call. If the first sample at or after ten
+minutes is healthy, allow the second sample to confirm it. A failing or
+unknown sample after the deadline (or after an explicit rejection) makes
+one linked read-only follow-up eligible. This run shares the daily limit,
+requires automation, and can investigate or recommend next steps. It cannot
+repeat the refresh. An unconfirmed response still consumes the attempt.
+The deadline persists across restarts. Disable the grant and restart to revoke future
+access. This cannot cancel a refresh already running.
+
 ## Jellyfin investigation tools
 
-`config.load_tools()` builds three read-only tools sharing one client. The
+`config.load_tools()` builds four direct tools and an optional independent HTTPS probe. The
 runtime adds XMLTV coverage and Ubuntu status, plus optional export logs.
 The dispatcher checks each call against the explicit GuideReads policy.
 
@@ -363,6 +445,7 @@ The dispatcher checks each call against the explicit GuideReads policy.
   bodies are omitted, and only selected response headers can reach the tool.
 - `get_jellyfin_guide_coverage` uses GUIDE_CHANNELS and reports UTC end times
   and remaining hours. Missing listings have a null end and zero hours.
+- `get_jellyfin_playback` counts sessions and those showing evidence of playback.
 - `get_jellyfin_refresh_status` reads scheduled task state, triggers and the
   last outcome. It omits free-form failure text and never starts a refresh.
 
@@ -393,7 +476,7 @@ For local dashboard development use a separate local database and disable
 Slack delivery even if the development environment enables it.
 
 ```bash
-CLANKER_AUTO=false uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call serve --no-notify
+CLANKER_AUTO=false ./dev serve --no-notify
 ```
 
 This reads the configured systems and defaults to 127.0.0.1:8080 with
@@ -406,8 +489,8 @@ Only run these commands after configuring the target systems. They read the
 local guide file and contact Jellyfin. The Ubuntu client contacts the configured MCP server.
 
 ```bash
-uv run --env-file ../secrets/dev.env python -m clanker_on_call.checks
-uv run --env-file ../secrets/dev.env python -m clanker_on_call
+uv run --locked --env-file ../secrets/dev/infra.env --env-file ../secrets/dev/credentials.env --env-file ../secrets/dev/clanker.env python -m clanker_on_call.checks
+./dev
 ```
 
 The first command prints details once and exits 1 for any non-OK result.
@@ -457,7 +540,7 @@ Set TRUENAS_URL to the direct HTTPS origin including port, TRUENAS_CERT_SHA256
 to the verified leaf fingerprint (64 hex digits, optionally colon-separated)
 and TRUENAS_API_KEY to the raw key. Compose reads the key from
 `AGENT_DIR/secrets/truenas_api_key`. Leave the URL empty to disable this integration.
-Treat the key as administrative even though Clanker only issues GETs.
+Treat the key as administrative. The upgrade preview uses a read-only POST. Only the optional Jellyfin redeploy changes app state.
 
 The SHA-256 pin replaces CA, expiry and hostname checks for this connection.
 Obtain it independently on the NAS console. On rotation, verify the new
@@ -469,3 +552,55 @@ Only system readiness is polled. Use `tools run get_truenas_apps` for app
 states or `tools run get_truenas_app_updates` for upgrade flags. Both can
 send app names and installed versions to the configured model during an
 investigation. Neither checks for OS updates or performs upgrades.
+
+From the agent directory, select an installed app or a known app job ID.
+Replace the examples with values from the current inventory or job submission.
+
+```sh
+./dev tools run get_truenas_app_status --args '{"app":"jellyfin"}'
+./dev tools run get_truenas_app_updates
+./dev tools run get_truenas_app_update_details --args '{"app":"grafana"}'
+./dev tools run get_truenas_job_status --args '{"job_id":123}'
+```
+
+Status includes container service names and states when available. Update
+details request a catalog preview only when the app reports an upgrade.
+Image-only updates may have no catalog preview. Treat any catalog changelog
+as untrusted text. Up to 2,000 characters can reach the model. Job status
+returns only the ID, method and state for supported app lifecycle jobs.
+Verify recovery through service checks even when the job succeeds.
+
+### Deployment and remediation notices
+
+With Slack alerts enabled, the Docker image announces its version after
+every configured check has reported and all latest results are healthy.
+The message includes the configured automation grants, release link and
+optional dashboard link. Set `CLANKER_NOTIFY_DEPLOY=false` to opt out.
+A failing or unknown check delays the announcement. This is a monitoring
+readiness signal, not a test of model access.
+
+Local runs skip deployment messages by default. To opt in for a beta run
+with the beta webhook and Slack alerts configured, use:
+
+```sh
+CLANKER_NOTIFY_DEPLOY=true ./dev serve --beta
+```
+
+SQLite tracks production and beta versions separately. The first notice
+has no previous version. Restarts on the same version are silent. Rolling
+back to a version with this feature also announces the transition.
+Clanker reserves one attempt before sending to avoid duplicate posts.
+An interrupted or unconfirmed deployment notice is not retried.
+
+After an automatic Jellyfin refresh or redeploy, monitoring sends a separate
+remediation notice with the reason, request outcome, elapsed verification
+time and incident link when configured. A later confirmed recovery can
+follow an unverified result. Manual TrueNAS operations outside the incident
+workflow are not tracked.
+
+Run `./dev notify test-redeploy --beta` to send one labeled simulation to
+the beta webhook. The command replays a failing Jellyfin check, simulated
+request acceptance and recovery in temporary SQLite storage. It skips
+inference, live service calls and dashboard links. Only Slack delivery is
+live. Regular `serve --beta` changes notification routing and still uses
+the configured infrastructure and action grants.

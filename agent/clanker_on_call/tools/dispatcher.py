@@ -12,7 +12,7 @@ from clanker_on_call.tools.registry import Observation, Registry, ToolCall
 async def dispatch(
     call: ToolCall, *, incident: Incident, registry: Registry, policy: Policy, limits: Limits
 ) -> Observation:
-    """Execute one authorized read within the caller's remaining time.
+    """Execute one authorized operation within the caller's remaining time.
 
     Resolve the name, validate inputs, authorize, bound execution, sanitize and
     trace the outcome. Return a correlated observation even for denied calls.

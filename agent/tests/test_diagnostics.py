@@ -112,10 +112,14 @@ def test_complete_preflight_with_optional_checks_disabled(tmp_path, monkeypatch,
     monkeypatch.setattr(UbuntuMcpClient, "read", read)
     monkeypatch.setattr(JellyfinClient, "probe_health", lambda self: {"healthy": True, "status_code": 200})
     monkeypatch.setattr(JellyfinClient, "guide_ends", lambda self, channels: {"12": end})
+    async def playback(self):
+        return {"occupied": 0, "sessions": 1}
+
+    monkeypatch.setattr(JellyfinClient, "playback", playback)
     monkeypatch.setattr(JellyfinClient, "refresh_task", lambda self: {"State": "Idle"})
     assert cli(["doctor"]) == 0
     text = capsys.readouterr().out
-    assert text.count("OK  ") == 6
+    assert text.count("OK  ") == 7
     assert text.count("SKIP") == 2
     assert "FAIL" not in text
 

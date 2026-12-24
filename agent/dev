@@ -1,0 +1,24 @@
+#!/bin/sh
+# Keep relative *_FILE and database paths anchored to agent/.
+set -eu
+cd "$(dirname "$0")"
+setdir=../secrets/dev
+if [ ! -d "$setdir" ] && [ -f ../secrets/dev.env ]; then
+    exec uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call "$@"
+fi
+# Catch duplicates without printing the values.
+awk '
+/^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=/ {
+    key = $0
+    sub(/^[[:space:]]*(export[[:space:]]+)?/, "", key)
+    sub(/[[:space:]]*=.*/, "", key)
+    if (seen[key]++) {
+        print "Duplicate setting " key " in " FILENAME " line " FNR
+        exit 1
+    }
+}' "$setdir/infra.env" "$setdir/credentials.env" "$setdir/clanker.env" >&2
+exec uv run --locked \
+    --env-file "$setdir/infra.env" \
+    --env-file "$setdir/credentials.env" \
+    --env-file "$setdir/clanker.env" \
+    python -m clanker_on_call "$@"
