@@ -1,4 +1,6 @@
 import asyncio
+import tomllib
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -7,10 +9,25 @@ from clanker_on_call.history import History
 from clanker_on_call.incidents.models import Incident
 from clanker_on_call.incidents.policy import resolve_policy
 from clanker_on_call.notifications import DeliveryError
-from clanker_on_call.notifications.operations import announce_deployment, deliver_remediations
+from clanker_on_call.notifications.operations import announce_deployment, deliver_remediations, release_version
 from clanker_on_call.runtime import Runtime
 
 ORIGIN = "https://dashboard.invalid"
+
+
+def test_upgrade_notice_uses_locked_release_version(tmp_path):
+    lock = tomllib.loads((Path(__file__).parents[1] / "uv.lock").read_text())
+    version = "v" + next(p["version"] for p in lock["package"] if p["name"] == "clanker-on-call")
+    provider = AsyncMock()
+    # Mission Control v0.5.0 persisted v0.4.0, suppressing its deployment notice.
+    for tag in ("v0.4.0", release_version(), release_version()):
+        asyncio.run(announce_deployment(History(tmp_path), provider, ORIGIN, "Production", tag,
+                                        auto=False, refresh=False, redeploy=False))
+    assert provider.send.await_count == 2
+    notice = provider.send.await_args.args[0]
+    assert f"Production · {version}" in notice.body
+    assert "Previous version · v0.4.0" in notice.body
+    assert notice.release_url.endswith("/tag/" + version)
 
 
 def test_deployment_transitions_and_independent_channels(tmp_path):

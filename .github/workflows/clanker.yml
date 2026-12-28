@@ -46,6 +46,8 @@ jobs:
         working-directory: ubuntu-mcp
         run: uv run --no-project --python 3.10 --with-requirements requirements.txt --with pytest python -m pytest -q
       - name: Smoke-test Linux AMD64 container and SQLite persistence
+        env:
+          EXPECTED_RELEASE_TAG: ${{ github.event_name == 'release' && !github.event.release.prerelease && github.event.release.tag_name || '' }}
         run: sh agent/smoke-docker.sh
 
   publish:

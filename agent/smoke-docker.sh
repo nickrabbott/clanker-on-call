@@ -4,6 +4,15 @@ set -eu
 cd "$(dirname "$0")"
 image=clanker-on-call:local-smoke
 docker build -t "$image" -f Dockerfile ..
+# Check the version used by Slack inside the built image before publishing.
+if [ -n "${EXPECTED_RELEASE_TAG:-}" ]; then
+    actual=$(docker run --rm --network none "$image" python -c \
+        'from clanker_on_call.notifications.operations import release_version; print(release_version())')
+    if [ "$actual" != "$EXPECTED_RELEASE_TAG" ]; then
+        echo "Deployment version $actual does not match release tag $EXPECTED_RELEASE_TAG" >&2
+        exit 1
+    fi
+fi
 volume=$(docker volume create)
 container=
 cleanup() {
