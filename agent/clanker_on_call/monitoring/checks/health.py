@@ -1,5 +1,6 @@
 """Check that a service is up."""
 
+from clanker_on_call.services.vm import UbuntuMcpClient
 from clanker_on_call.services.hdhomerun import HdHomerunClient
 
 
@@ -43,3 +44,14 @@ class TrueNasProbe:
         if "error" in result:
             raise RuntimeError(result["error"])
         return result["healthy"], result["state"]
+
+
+class UbuntuMcpProbe:
+    name = "ubuntu-mcp"
+
+    def __init__(self, client: UbuntuMcpClient):
+        self.client = client
+
+    def check(self) -> tuple[bool, str]:
+        self.client.check_connection()
+        return True, "MCP session initialized"

@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, PositiveInt
 
 from clanker_on_call.monitoring.checks.export import ExportCheck
 from clanker_on_call.monitoring.checks.guide import GuideCheck
-from clanker_on_call.monitoring.checks.health import HdHomerunProbe, JellyfinProbe, TrueNasProbe
+from clanker_on_call.monitoring.checks.health import HdHomerunProbe, JellyfinProbe, TrueNasProbe, UbuntuMcpProbe
 from clanker_on_call.monitoring.checks.runner import Check
 from clanker_on_call.monitoring.scheduler import Schedule
 from clanker_on_call.services.hdhomerun import HdHomerunClient
@@ -34,6 +34,7 @@ from clanker_on_call.tools.xmltv import ExportLogsTool, XmltvCoverageTool, Xmltv
 
 DEFAULT_DAILY_RUNS = "20"
 CONFIRMATION_SECONDS = {
+    "ubuntu-mcp": 30,
     "jellyfin": 15, "jellyfin-external": 15, "truenas": 30, "hdhomerun": 15, "export": 30, "xmltv-file": 60, "jellyfin-guide": 60,
 }
 
@@ -181,9 +182,11 @@ def load_checks() -> list[Check]:
     channels = load_guide_channels()
     min_days = float(get_setting("GUIDE_MIN_DAYS", "1"))
 
+    vm = load_vm()
     checks = [
+        UbuntuMcpProbe(vm),
         JellyfinProbe(jellyfin),
-        ExportCheck("export", load_vm()),
+        ExportCheck("export", vm),
     ]
     if origin := https_origin("JELLYFIN_EXTERNAL_URL"):
         checks.append(JellyfinProbe(JellyfinExternal(origin), "jellyfin-external"))

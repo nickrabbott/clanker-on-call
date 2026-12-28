@@ -38,13 +38,22 @@ class UbuntuMcpClient:
         except Exception as error:
             raise _transport_error(error) from error
 
-    async def _request(self, name: str) -> str:
+    def check_connection(self) -> None:
+        """Complete an authenticated MCP handshake without invoking an export tool."""
+        try:
+            asyncio.run(self._request(None))
+        except Exception as error:
+            raise _transport_error(error) from error
+
+    async def _request(self, name: str | None) -> str:
         headers = {"Authorization": f"Bearer {self.token}"}
         async with asyncio.timeout(20):
             async with httpx2.AsyncClient(headers=headers, trust_env=False) as http:
                 async with streamable_http_client(self.url, http_client=http) as streams:
                     async with ClientSession(*streams) as session:
                         await session.initialize()
+                        if name is None:
+                            return ""
                         result = await session.call_tool(name, {})
         if not isinstance(result, types.CallToolResult) or result.is_error:
             raise RuntimeError("MCP read failed")

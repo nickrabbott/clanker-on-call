@@ -1,0 +1,57 @@
+import { displayStatus, serviceName } from './display'
+import type { Service } from './useSnapshot'
+
+// Grouping changes presentation only. Incidents and schedules keep the original check IDs.
+const groups = [
+  { id: 'ubuntu', title: 'Ubuntu', checks: ['ubuntu-mcp', 'export'] },
+  {
+    id: 'jellyfin',
+    title: 'Jellyfin',
+    checks: ['jellyfin', 'jellyfin-external', 'jellyfin-guide'],
+  },
+  { id: 'truenas', title: 'TrueNAS', checks: ['truenas', 'xmltv-file'] },
+  { id: 'hdhomerun', title: 'HDHomeRun', checks: ['hdhomerun'] },
+]
+
+const labels = new Map([
+  ['jellyfin', 'API health'],
+  ['jellyfin-external', 'External HTTPS'],
+  ['jellyfin-guide', 'Guide coverage'],
+  ['export', 'TV guide export'],
+  ['xmltv-file', 'XMLTV file coverage'],
+  ['ubuntu-mcp', 'MCP connectivity'],
+  ['truenas', 'API health'],
+  ['hdhomerun', 'Tuner discovery'],
+])
+
+export function checkLabel(name: string) {
+  return labels.get(name) ?? serviceName(name)
+}
+
+export function groupChecks(cards: Service[]) {
+  const remaining = new Map(cards.map((card) => [card.name, card]))
+  const result = []
+  for (const group of groups) {
+    const checks = []
+    for (const name of group.checks) {
+      const check = remaining.get(name)
+      if (check) checks.push(check)
+      remaining.delete(name)
+    }
+    if (checks.length) result.push({ ...group, checks })
+  }
+  for (const check of remaining.values()) {
+    result.push({ id: check.name, title: serviceName(check.name), checks: [check] })
+  }
+  return result
+}
+
+const availability = new Set(['jellyfin', 'truenas', 'hdhomerun'])
+
+export function serviceStatus(checks: Service[], now: number) {
+  const failed = checks.filter((check) => displayStatus(check, now) === 'failing')
+  if (failed.some((check) => availability.has(check.name))) return 'down'
+  if (failed.length) return 'degraded'
+  if (checks.some((check) => displayStatus(check, now) !== 'ok')) return 'unknown'
+  return 'healthy'
+}

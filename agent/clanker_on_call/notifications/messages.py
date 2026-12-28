@@ -13,6 +13,7 @@ CHECKS = {
     "jellyfin": ("Jellyfin", "Check Jellyfin health and connectivity."),
     "jellyfin-guide": ("Jellyfin guide", "Compare XMLTV coverage with Jellyfin and check the last guide refresh."),
     "xmltv-file": ("XMLTV file", "Check the last Ubuntu export and the mounted guide file."),
+    "ubuntu-mcp": ("Ubuntu MCP", "Check VM power, network connectivity and MCP authentication."),
     "export": ("Ubuntu export", "Check the export timer, last run and NFS mount."),
     "truenas": ("TrueNAS", "Check API connectivity and TLS identity."),
     "hdhomerun": ("HDHomeRun", "Check device reachability and tuner discovery."),

@@ -4,7 +4,8 @@ services:
   clanker-on-call:
     image: ${AGENT_IMAGE:?}
     build:
-      context: .
+      context: ..
+      dockerfile: agent/Dockerfile
       platforms: [linux/amd64]
     command: ["python", "-m", "clanker_on_call", "serve", "--host", "0.0.0.0"]
     ports:

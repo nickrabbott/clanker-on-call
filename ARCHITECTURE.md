@@ -127,7 +127,7 @@ Resolved incidents follow history retention. Active ones survive restarts.
 Polling snapshots also follow `CLANKER_HISTORY_DAYS`. The dashboard reads
 24 recent samples per check and lists all active and 20 recently resolved incidents.
 SQLite stores redacted check transitions and delivery outcomes separately
-from the rolling samples. Each incident UUID identifies a read-only page
+from the rolling samples. Each incident UUID identifies a detail page
 and JSON endpoint. Slack links use the configured HTTPS origin exclusively.
 The ingress must authenticate all paths, including direct links and the API.
 
@@ -263,7 +263,7 @@ linked investigation independently of the dashboard’s 20 most recent runs.
 
 Each turn and completed tool call updates the SQLite event list. The first
 turn records the model. Duration is estimated from reservation to final turn.
-The dashboard groups calls by turn and matches report evidence IDs to calls.
+The dashboard displays calls in turn order and matches report evidence IDs to calls.
 Only fields selected by `tools/evidence.py` enter evidence snapshots. The
 2 KiB limit applies per call. Journal text and full responses are excluded.
 Snapshots expire with the run according to CLANKER_HISTORY_DAYS (default 30).
@@ -300,3 +300,40 @@ The beta redeployment rehearsal drives the incident store and verification
 with synthetic samples in a temporary database. It simulates acceptance
 without constructing a remediation tool. Only the labeled final message
 leaves the rehearsal through the beta provider.
+
+## React dashboard
+
+[Frontend walkthrough](frontend/README.md). React Router preserves the
+incident and investigation UUID paths used by Slack. Starlette serves the
+compiled index on the explicit page routes and hashed assets under
+`/assets`. When the frontend build is absent, Python-only development
+retains the original HTML dashboard. The Docker build always includes React.
+
+TanStack Query uses one shared status snapshot and separate detail queries
+for active records. The browser polls in the foreground every ten seconds.
+React owns presentation state such as expanded cards. SQLite remains the
+source of incident and investigation history. Authorization, reservation
+and execution stay in Python. The frontend has no remediation endpoint.
+
+The React Configuration page combines effective automatic action flags
+from the status snapshot with a GET-only projection at `/api/configuration`.
+The projection lists runtime limits, provider and model, notification mode,
+history retention and registered diagnostic names. It excludes client
+objects, connection details and credentials. The browser cannot edit settings.
+
+### Service health
+
+Overview groups checks by operational owner. The previous `/services` path
+redirects to Overview. Ubuntu owns MCP connectivity and the scheduled TV
+guide export. TrueNAS owns API health and coverage of the XMLTV file on
+its shared storage. Jellyfin owns API health, external HTTPS and imported
+guide coverage. HDHomeRun owns tuner discovery. Only configured checks
+participate in aggregation.
+The overview counts individual checks. Schedules, history, policies and
+incident IDs remain independent, so one outage may still open several incidents.
+
+A fresh failed availability probe (Jellyfin API, TrueNAS API or tuner discovery)
+takes precedence and displays Down. Other fresh failures display Degraded.
+With no confirmed failure, missing, overdue or inconclusive observations
+display Unknown. Healthy requires every configured child to pass. VM power state requires
+an independent TrueNAS observation, even when MCP is unreachable.

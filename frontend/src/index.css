@@ -1,0 +1,17 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: #0b1217;
+  --color-foreground: #eaf1f6;
+  --color-primary: #5de3bf;
+  --color-primary-foreground: #0b1217;
+  --color-card: #121d25;
+  --color-muted-foreground: #a5b6c4;
+  --color-border: #283842;
+}
+
+@layer base {
+  body { @apply bg-background text-foreground antialiased; }
+  h1 { @apply text-3xl font-bold tracking-tight; }
+  :focus-visible { @apply outline-2 outline-offset-4 outline-primary; }
+}

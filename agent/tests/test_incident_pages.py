@@ -129,3 +129,27 @@ def test_active_card_links_only_current_incident_latest_run(tmp_path):
     assert current["id"] != resolved["id"]
     assert current["latest_run_id"] is None
     assert "latest_run_id" not in resolved
+
+
+def test_configuration_only_exposes_public_settings(monkeypatch):
+    monkeypatch.delenv("OPENAI_MODEL_FILE", raising=False)
+    monkeypatch.setenv("OPENAI_MODEL", "example-model")
+    monkeypatch.setenv("CLANKER_SLACK_ALERTS", "true")
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "private-webhook")
+    runtime = SimpleNamespace(provider="openai", daily=11, history=SimpleNamespace(days=20),
+                              limits=Limits(), tools={"get_export_status": object()},
+                              suppress_notifications=True, service_secrets=("private-token",))
+
+    async def check():
+        async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=dashboard(runtime)),
+                                      base_url="http://localhost") as browser:
+            response = await browser.get("/api/configuration")
+            assert response.headers["cache-control"] == "no-store"
+            assert response.json() == {
+                "provider": "openai", "model": "example-model", "daily": 11, "history_days": 20,
+                "slack": False, "tools": ["get_export_status"], "deadline": 120,
+                "tool_timeout": 15, "calls": 16, "turns": 8,
+            }
+            assert (await browser.post("/api/configuration", json={"daily": 99})).status_code == 405
+
+    asyncio.run(check())

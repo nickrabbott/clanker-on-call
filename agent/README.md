@@ -254,15 +254,22 @@ service health checks frequent and limits guide reads.
 CHECK_INTERVAL: "300"
 CLANKER_INTERVAL_JELLYFIN: "30"
 CLANKER_INTERVAL_HDHOMERUN: "60"
+CLANKER_INTERVAL_UBUNTU_MCP: "300"
 CLANKER_INTERVAL_EXPORT: "300"
 CLANKER_INTERVAL_XMLTV_FILE: "900"
 CLANKER_INTERVAL_JELLYFIN_GUIDE: "900"
 ```
 
+The Ubuntu MCP check authenticates and initializes a session independently
+of the TV Guide export check. It uses the existing VM URL and token.
+An unsuccessful handshake yields UNKNOWN. It cannot establish VM power
+state. Both checks can open separate incidents during an MCP outage.
+Use `CLANKER_PRIORITY_UBUNTU_MCP` to override its medium priority.
+
 Every interval uses positive whole seconds. Unset or blank check overrides
 inherit `CHECK_INTERVAL`. During pending and recovering incidents, `serve`
 shortens the wait to at most 15 seconds for Jellyfin health and HDHomeRun,
-30 seconds for export, and 60 seconds for each guide check. Set
+30 seconds for Ubuntu MCP and export, and 60 seconds for each guide check. Set
 `CLANKER_CONFIRMATION_INTERVAL` to override those ceilings globally. Open
 incidents return to the normal interval unless verifying a remediation.
 The checks-only command uses normal intervals without incident tracking.
@@ -472,11 +479,19 @@ Start with [the contracts](clanker_on_call/tools/registry.py) and
 [the scripted scenario](tests/scenarios/test_stale_guide.py). The scenario
 replays two model turns by hand. It does not exercise a real agent loop.
 
+### Local dashboard development
+
+See the [React walkthrough](../frontend/README.md). The image builds React
+from the repository root with `docker build -f agent/Dockerfile .`.
+For local development run `npm run build` in frontend before starting
+Starlette to serve the compiled UI, or use Vite for hot reload. When
+frontend/dist is absent Starlette serves the original HTML dashboard.
+
 For local dashboard development use a separate local database and disable
 Slack delivery even if the development environment enables it.
 
 ```bash
-CLANKER_AUTO=false ./dev serve --no-notify
+CLANKER_AUTO=false CLANKER_ALLOW_GUIDE_REFRESH=false CLANKER_ALLOW_JELLYFIN_REDEPLOY=false ./dev serve --no-notify
 ```
 
 This reads the configured systems and defaults to 127.0.0.1:8080 with
@@ -604,3 +619,12 @@ request acceptance and recovery in temporary SQLite storage. It skips
 inference, live service calls and dashboard links. Only Slack delivery is
 live. Regular `serve --beta` changes notification routing and still uses
 the configured infrastructure and action grants.
+
+### Inspecting runtime configuration
+
+The React dashboard’s **Configuration** page shows the selected model,
+limits, Slack notification setting, diagnostics and effective automatic
+actions. The notification setting does not verify delivery. The read-only
+`GET /api/configuration` endpoint requires the same proxy protection as
+the dashboard. Change settings in the deployment environment and restart
+the agent to apply them.

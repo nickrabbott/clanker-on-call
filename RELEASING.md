@@ -6,7 +6,7 @@ TrueNAS server and an ARM64 build for development on an Apple Silicon Mac.
 
 [Clanker CI](.github/workflows/clanker.yml) checks pull requests targeting
 `main` and pushes to `main`, including documentation changes. It runs lint,
-both Python suites, Compose validation and an isolated AMD64 smoke test.
+the React build and Playwright flows, both Python suites, Compose validation and an isolated AMD64 smoke test.
 No homelab secrets or model credentials belong in GitHub Actions.
 
 1. After checks pass on main, create a GitHub Release from the tested commit.

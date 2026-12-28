@@ -22,8 +22,22 @@ session.json
 
 # Personal project notes and local commit previews
 /AGENTS.md
+/SESSION.md
 /CHRISTMAS.md
 /initial-review.bundle
 /initial-review.patch
 
 /ROADMAP.md
+
+# Alternate local runtime directories and credentials
+/agent/data-*/
+/agent/auth/
+/notes/
+*.sqlite
+*.sqlite-*
+*.db-wal
+*.db-shm
+*.db-journal
+*.p12
+*.pfx
+.npmrc

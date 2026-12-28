@@ -3,7 +3,7 @@
 set -eu
 cd "$(dirname "$0")"
 image=clanker-on-call:local-smoke
-docker build -t "$image" .
+docker build -t "$image" -f Dockerfile ..
 volume=$(docker volume create)
 container=
 cleanup() {
@@ -37,7 +37,13 @@ for _ in range(30):
 else:
     sys.exit("Dashboard did not record the expected rounds")
 assert get("/healthz") == b"OK"
-assert b"Execution timeline" in get("/")
+import re
+page = get("/")
+assert b"Clanker on Call" in page and get("/incidents") == get("/investigations") == page
+for ext in ("js", "css"):
+    asset = re.search(r'"/assets/[^"]+\.' + ext + r'"', page.decode())
+    assert asset and get(asset.group()[1:-1])
+
 PY
     docker rm -f "$container" >/dev/null
     container=

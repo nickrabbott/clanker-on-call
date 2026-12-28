@@ -28,6 +28,17 @@ jobs:
           uvx ruff@0.14.10 check --target-version py310 --select E9,F63,F7,F82 ubuntu-mcp
           sh -n agent/smoke-docker.sh
           docker compose --env-file agent/deploy.env.example -f agent/compose.yaml config -q
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Test React dashboard
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+          npx playwright install --with-deps chromium
+          npm test
       - name: Test agent
         working-directory: agent
         run: uv run --locked --python 3.13 python -m pytest -q
@@ -68,5 +79,5 @@ jobs:
           docker buildx build --platform linux/amd64,linux/arm64 \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --tag "$IMAGE:$TAG" --tag "$IMAGE:sha-$GITHUB_SHA" --push agent
+            --tag "$IMAGE:$TAG" --tag "$IMAGE:sha-$GITHUB_SHA" --file agent/Dockerfile --push .
           docker buildx imagetools inspect "$IMAGE:$TAG" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -6,6 +6,23 @@ The project explores agent architecture from first principles. When a service
 breaks, the dashboard shows what Clanker checked, what it found and whether
 someone needs to step in.
 
+## Dashboard
+
+The overview groups checks by service. In this example, Jellyfin responds
+normally while its guide falls below the coverage target. The investigation
+compares the imported listings with the source file.
+
+![Overview showing a degraded Jellyfin guide and a healthy export](docs/screenshots/overview.png)
+
+<details>
+<summary>See the investigation and its supporting evidence</summary>
+
+![Investigation findings and the five diagnostic calls behind them](docs/screenshots/investigation.png)
+
+</details>
+
+Screenshots use illustrative data. [Dashboard development guide](frontend/README.md)
+
 ## The TV guide
 
 If Jellyfin runs out of guide listings, where did the pipeline break?

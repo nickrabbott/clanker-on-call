@@ -10,9 +10,11 @@ from starlette.applications import Starlette
 from starlette.background import BackgroundTask
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse
-from starlette.routing import Route
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
 
 
+from clanker_on_call.config import SettingError, get_setting
 from clanker_on_call.dashboard_access import DashboardAccess
 from clanker_on_call.incidents.models import Incident
 from clanker_on_call.monitoring.checks.runner import Result, Status
@@ -26,9 +28,19 @@ class Launch(BaseModel):
 
 def dashboard(runtime, *, local=False):
     access = DashboardAccess(local=local)
-    page = Path(__file__).with_name("dashboard.html").read_text()
-    headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
-               "Content-Security-Policy": "default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'"}
+    dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    built = (dist / "index.html").is_file()
+    index = dist / "index.html" if built else Path(__file__).with_name("dashboard.html")
+    page = index.read_text()
+    assets = "'self'" if built else "'unsafe-inline'"
+    headers = {
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": (
+            "default-src 'none'; connect-src 'self'; img-src 'self'; "
+            f"script-src {assets}; style-src {assets}; frame-ancestors 'none'; base-uri 'none'"
+        ),
+    }
 
     @asynccontextmanager
     async def lifespan(app):
@@ -41,6 +53,26 @@ def dashboard(runtime, *, local=False):
 
     async def home(request):
         return HTMLResponse(page, headers=headers)
+
+    def configuration(request):
+        # Explicit public fields only. Never serialize clients, the environment or tool arguments.
+        try:
+            model = get_setting(f"{runtime.provider.upper()}_MODEL", "")
+            slack = not runtime.suppress_notifications and get_setting("CLANKER_SLACK_ALERTS", "false").lower() == "true"
+        except SettingError:
+            return JSONResponse({"error": "Configuration unavailable"}, status_code=503, headers=headers)
+        return JSONResponse({
+            "provider": runtime.provider,
+            "model": model or None,
+            "slack": slack,
+            "daily": runtime.daily,
+            "history_days": runtime.history.days,
+            "turns": runtime.limits.max_turns,
+            "calls": runtime.limits.max_calls,
+            "deadline": runtime.limits.deadline_seconds,
+            "tool_timeout": runtime.limits.tool_timeout_seconds,
+            "tools": sorted(runtime.tools),
+        }, headers=headers)
 
     def mark_interrupted(runs):
         now = time.time()
@@ -123,10 +155,18 @@ def dashboard(runtime, *, local=False):
     def health(request):
         return PlainTextResponse("OK", headers=headers)
 
-    return Starlette(routes=[Route("/", home), Route("/api/status", status),
-                             Route("/incidents/{identifier:uuid}", incident),
-                             Route("/api/incidents/{identifier:uuid}", incident),
-                             Route("/api/incidents/{identifier:uuid}/investigations", launch, methods=["POST"]),
-                             Route("/investigations/{identifier:uuid}", investigation),
-                             Route("/api/investigations/{identifier:uuid}", investigation),
-                             Route("/healthz", health)], lifespan=lifespan)
+    routes = [
+        Route("/", home),
+        Route("/api/status", status),
+        Route("/api/configuration", configuration),
+        Route("/incidents/{identifier:uuid}", incident),
+        Route("/api/incidents/{identifier:uuid}", incident),
+        Route("/api/incidents/{identifier:uuid}/investigations", launch, methods=["POST"]),
+        Route("/investigations/{identifier:uuid}", investigation),
+        Route("/api/investigations/{identifier:uuid}", investigation),
+        Route("/healthz", health),
+    ]
+    if built:
+        routes.extend(Route(path, home) for path in ("/services", "/incidents", "/investigations", "/configuration"))
+        routes.append(Mount("/assets", app=StaticFiles(directory=dist / "assets")))
+    return Starlette(routes=routes, lifespan=lifespan)
