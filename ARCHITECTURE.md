@@ -1,10 +1,10 @@
 # Architecture
 
-Clanker has two owners of control flow. The application owns the lifetime
-of an incident. A single, short-lived model session helps investigate it.
-The application must remain able to escalate even when inference fails.
+The application controls the incident lifecycle, including escalation and
+recovery verification. Each investigation uses a short-lived model session.
+Escalation remains available if inference fails.
 
-## Running today
+## Runtime architecture
 
 Compose runs one ASGI app with an independent scheduler. Each fresh
 observation is written to SQLite. Optional automatic investigations use the confirmed
@@ -241,8 +241,8 @@ into a definitive diagnosis.
 
 ## Deployment and trust
 
-The local `agent/dev` launcher loads infrastructure, credentials and Clanker
-settings from separate ignored files through uv. The application still
+The local `agent/dev` launcher loads infrastructure settings, credentials and
+agent settings from separate ignored files through uv. The application still
 receives environment variables and file references. Compose retains its
 separate deployment configuration and read-only secrets mount.
 

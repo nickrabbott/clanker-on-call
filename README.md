@@ -2,9 +2,9 @@
 
 Clanker on Call is a self-hosted incident response agent for my homelab.
 
-The project explores agent architecture from first principles. When a service
-breaks, the dashboard shows what Clanker checked, what it found and whether
-someone needs to step in.
+The application monitors services and tracks incidents in SQLite. A single
+agent investigates failures. The dashboard links each incident to its
+diagnostic evidence, remediation attempts and recovery status.
 
 ## Dashboard
 
@@ -23,9 +23,9 @@ compares the imported listings with the source file.
 
 Screenshots use illustrative data. [Dashboard development guide](frontend/README.md)
 
-## The TV guide
+## TV guide pipeline
 
-If Jellyfin runs out of guide listings, where did the pipeline break?
+The live TV guide depends on a scheduled export and a separate Jellyfin import.
 
 ```mermaid
 flowchart LR
@@ -35,29 +35,27 @@ flowchart LR
     T -->|Scheduled import| J[Jellyfin Live TV]
 ```
 
-A successful export confirms the job finished. Clanker separately checks
-how far into the future the XMLTV listings extend and what Jellyfin actually
-imported. If the file has two days of listings but Jellyfin has only a few
-hours, the next place to look is Jellyfin’s scheduled refresh.
+The scheduler checks export status, XMLTV coverage and imported guide coverage
+independently. If the XMLTV file contains 48 hours of listings and Jellyfin
+shows only six, the discrepancy points to a possible import delay. The
+Jellyfin refresh history helps narrow down the cause.
 
-## How Clanker responds
+## Incident handling
 
-Clanker polls the tuner, Ubuntu export, XMLTV file and Jellyfin. It tracks
-each check in SQLite and distinguishes a reported failure from a check that
-couldn’t reach its target. Each check’s priority determines how many
-consecutive problems open an incident. Slack can announce both the opening
-and the confirmed recovery.
+Each check records a healthy, failing or unknown result. An unreachable
+target produces an unknown result. Check priority determines how many
+consecutive failures or inconclusive results open an incident. Slack
+notifications cover incident opening and confirmed recovery.
 
 Investigations are read-only by default. Separate opt-in grants allow a
 guide refresh for a guide incident or a playback-gated TrueNAS redeployment
 for a Jellyfin availability incident.
-The dashboard shows the evidence it collected, its assessment and the
-actions it recommends. The operator decides whether to intervene.
-Monitoring and Slack alerts work without a model.
+The scheduler verifies recovery independently of the model. Monitoring
+and Slack alerts continue when inference is unavailable.
 
-Clanker runs on TrueNAS SCALE behind private ingress because the dashboard
-has no built-in authentication. The Ubuntu MCP server can start exports
-with the same token used for reads. Clanker exposes only the Ubuntu read operations.
+Clanker on Call runs on TrueNAS SCALE behind private ingress because the
+dashboard has no built-in authentication. The Ubuntu MCP server can start exports
+with the same token used for reads. The agent exposes only the two diagnostic reads.
 
 [Architecture](ARCHITECTURE.md) · [Agent and deployment](agent/README.md) ·
 [Ubuntu MCP](ubuntu-mcp/README.md) · [Builds and releases](RELEASING.md)

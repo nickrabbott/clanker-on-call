@@ -1,8 +1,8 @@
 # Clanker on Call agent
 
-## Preflight from your Mac
+## Local preflight
 
-From `agent/` use the same application and read policy that the agent uses.
+Run the preflight commands from `agent/`. They use the agent’s read policy.
 No command in this section starts polling, sends a prompt or runs remediation.
 For a fresh local setup, copy the [templates](config/) once from `agent/`.
 
@@ -23,7 +23,7 @@ Paths are relative to `agent/`. Duplicate keys stop startup. Shell overrides
 still take precedence. If the directory is absent, the launcher also
 accepts a legacy `../secrets/dev.env`. Compose has its own deployment settings.
 
-Use `CLANKER_INCLUDE_XMLTV=false` on a Mac without a live export.
+Use `CLANKER_INCLUDE_XMLTV=false` when the live export is unavailable locally.
 This skips the file check in polling and doctor, removes the tool from
 investigations and leaves Ubuntu export status and Jellyfin reads available.
 When unset, the flag defaults to true for existing deployments. Set
@@ -57,16 +57,15 @@ This check cannot establish signal quality, playback or guide freshness.
   dispatch failed. Exit 2 indicates invalid CLI input or configuration. Input
   is an optional `--args '{}'` JSON object. Some TrueNAS tools require an app name or job ID.
   Review output before sharing it, especially journal excerpts.
-- Investigate a failed MCP read from both the Mac and the container. The Ubuntu
-  installer may have allowed the NAS IP only. A failed Mac request alone does
-  not establish that the NAS cannot reach the VM.
+- Test MCP connectivity from the development host and the deployed container
+  separately. The Ubuntu firewall may allow only the NAS address.
 - Repeat `python -m clanker_on_call doctor` in the TrueNAS app shell after
   deployment. Confirm storage access, service routes and credentials before
   enabling automatic investigations.
 
-## Manual ChatGPT investigation on your Mac
+## Manual investigations with ChatGPT
 
-From `agent/`, run these commands on the machine with your browser.
+Run the CLI from `agent/` on the same host as the browser.
 Use a ChatGPT account eligible for [plan sharing](https://developers.openai.com/siwc/token-sharing-open-source/sign-in).
 Review the permissions in the browser. The callback listener binds only to 127.0.0.1.
 
@@ -92,14 +91,14 @@ CLANKER_INCLUDE_LOGS=false
 ./dev investigate "TV guide pipeline health check" --guidance "Assess Jellyfin coverage and the latest Ubuntu export."
 ```
 
-Use `--guidance` only for your own instructions. Put external alert text
+Use `--guidance` only for trusted operator instructions. Put external alert text
 in the positional summary. Guidance cannot grant new tool permissions.
 
 Investigations send the incident and selected diagnostic observations to OpenAI
 and consume [shared plan usage](https://chatgpt.com/settings/usage). The
 [preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
 rejects a request-side output cap. A turn can exceed the configured allowance.
-Clanker checks reported usage before acting on that turn. There is no API fallback.
+The agent checks reported usage before acting on that turn. There is no API fallback.
 Automatic runs consume the same shared plan usage as manual investigations.
 
 The private directory `~/.clanker-on-call` stores renewable credentials in a
@@ -109,7 +108,7 @@ callback URLs or session files. Use `uv run --locked python -m clanker_on_call a
 to revoke the session and remove local tokens. Host and registration IDs remain.
 ### Provision a separate TrueNAS session
 
-Use the CLI on your Mac with the running Clanker container.
+Run the provisioning command on a workstation with a browser and SSH access to TrueNAS.
 The container needs a persistent writable directory mounted at `/auth`,
 owned by its runtime user with mode 700. Set `CLANKER_AUTH_DIR=/auth`,
 `MODEL_PROVIDER=openai`, `OPENAI_AUTH_MODE=chatgpt`, `OPENAI_MODEL` to a
@@ -121,9 +120,9 @@ uv run --locked python -m clanker_on_call auth provision --host user@nas
 ```
 
 The command connects twice via SSH. It selects the single running Compose
-service named `clanker-on-call`, persists a host identity and opens the Mac
-browser for sign-in. Credentials stay in memory on the Mac and pass through
-SSH stdin to the container, which owns refreshes. The final check requests
+service named `clanker-on-call`, persists a host identity and opens the local
+browser for sign-in. The CLI holds credentials in memory and sends them
+over SSH stdin. The container manages token refreshes. The final check requests
 the model catalog without inference. An existing session blocks installation.
 If interrupted, check `python -m clanker_on_call auth status` inside the
 container before retrying. Use `models list` there to retry verification.
@@ -134,22 +133,22 @@ Keep the auth directory private and out of shared storage and Git.
 ## Deploy on TrueNAS
 
 1. Run the commands below from `agent/`. Compare [deploy.env.example](deploy.env.example)
-   with your existing `../homelab.env`. Keep existing values for your lab.
+   with `../homelab.env`. Preserve deployment-specific values.
    Choose a new image tag. Compose targets linux/amd64. Use a single replica.
 2. Create `AGENT_DIR/data` on local persistent storage writable by
    `AGENT_UID:AGENT_GID`. Keep the SQLite file off NFS. Mount the directory
    containing `xmltv.xml` as XMLTV_DATASET, readable by that account.
 3. In `AGENT_DIR/secrets` provide `jellyfin_api_key` and `vm_mcp_token`
    as separate files readable by the container user. Restrict this directory
-   to Clanker. The VM token is the existing server token. The active client
+   to the agent container. The VM token is the existing server token. The active client
    refuses write calls even though this credential can authorize them.
 4. Begin with `CLANKER_AUTO=false`. The dashboard and checks need no model
    key. The default host binding is 127.0.0.1:8080. For a tunnel in another
    container, choose an address reachable from that connector and restrict
    direct access to it. The application has **no login**. Protect the entire
-   origin, including /api/status, with your existing Access policy. Verify
+   origin, including `/api/status`, with an Access policy. Verify
    that unauthenticated requests cannot reach the origin or bypass the tunnel.
-5. Set AGENT_IMAGE to the [published image](../RELEASING.md) and render your app configuration.
+5. Set AGENT_IMAGE to the [published image](../RELEASING.md) and render the Compose configuration.
 
 ```bash
 docker compose --env-file ../homelab.env config -q
@@ -177,7 +176,7 @@ the VM listener's exact host and port before enabling automated investigations.
 ### Enable Anthropic investigations in Compose
 
 Provide `AGENT_DIR/secrets/anthropic_api_key` and set ANTHROPIC_MODEL to a
-tool-capable model ID available to your account. Re-render and apply the
+tool-capable model ID available to the configured account. Re-render and apply the
 configuration. In the running app's shell, start one **billed** investigation.
 
 ```bash
@@ -227,11 +226,11 @@ The flag does not isolate history, change links or enable automatic investigatio
 
 The local CLI can test delivery without changing TrueNAS.
 
-1. Create a Slack app in your personal workspace and enable
+1. Create a Slack app in the target workspace and enable
    [incoming webhooks](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/).
-   Add a webhook to the channel where you want to receive alerts.
+   Create a webhook for the alert channel.
 2. Save the URL alone in a private file outside Git. From `agent/` on macOS
-   use the following commands after copying the URL to your clipboard.
+   run these commands with the URL on the clipboard.
 
 ```bash
 (umask 077 && mkdir -p ../secrets && set -C && pbpaste > ../secrets/slack_webhook_url)
@@ -241,8 +240,9 @@ SLACK_WEBHOOK_URL_FILE=../secrets/slack_webhook_url uv run --locked python -m cl
 
 The file creation command refuses to overwrite an existing file. Treat the
 webhook URL as a password. The test sends one fixed message with no model
-call or service probes. Check Slack and your phone separately. A timeout
-can occur after delivery, so check the channel before retrying.
+call or service probes. Verify channel delivery and mobile push notifications
+separately. A timeout can occur after delivery, so check the channel before
+retrying.
 
 ## Independent check schedules
 
@@ -364,12 +364,12 @@ the private app settings to reuse the existing Cloudflare Access login.
 
 ```yaml
 CLANKER_DASHBOARD_URL: "https://incidents.example.org"
-CLANKER_ACCESS_TEAM: "your-team"
+CLANKER_ACCESS_TEAM: "example-team"
 CLANKER_ACCESS_AUD: "application-audience-tag"
 ```
 
 Use the team name before `.cloudflareaccess.com` and the dashboard Access
-application's Audience (AUD) tag. Both are identifiers. Clanker fetches
+application's Audience (AUD) tag. Both are identifiers. The dashboard server fetches
 public signing keys over HTTPS and verifies the Access assertion on each
 launch. Everyone allowed by that application can launch investigations.
 Without the Access settings, non-loopback listeners only serve read operations.
@@ -388,7 +388,7 @@ Set CLANKER_INTERVAL_JELLYFIN_EXTERNAL and CLANKER_PRIORITY_JELLYFIN_EXTERNAL
 independently. The probe reads /health without credentials or redirects.
 A 5xx indicates a failing route. Inconclusive responses, redirects and
 transport errors yield UNKNOWN. Local DNS may bypass the public tunnel.
-Test the route from inside the deployed container as well as the Mac.
+Test the route from inside the deployed container and from the development host.
 
 ## Optional Jellyfin redeployment
 
@@ -559,7 +559,7 @@ Treat the key as administrative. The upgrade preview uses a read-only POST. Only
 
 The SHA-256 pin replaces CA, expiry and hostname checks for this connection.
 Obtain it independently on the NAS console. On rotation, verify the new
-fingerprint there, update the setting and restart Clanker. A mismatch blocks
+fingerprint there, update the setting and restart the agent. A mismatch blocks
 the request before authentication and produces UNKNOWN.
 
 Run `doctor` to check readiness and authenticated inventory access.
@@ -591,8 +591,8 @@ With Slack alerts enabled, the Docker image announces its version after
 every configured check has reported and all latest results are healthy.
 The message includes the configured automation grants, release link and
 optional dashboard link. Set `CLANKER_NOTIFY_DEPLOY=false` to opt out.
-A failing or unknown check delays the announcement. This is a monitoring
-readiness signal, not a test of model access.
+A failing or unknown check delays the announcement. The readiness check
+covers monitoring only. Model access requires separate verification.
 
 Local runs skip deployment messages by default. To opt in for a beta run
 with the beta webhook and Slack alerts configured, use:
@@ -604,7 +604,7 @@ CLANKER_NOTIFY_DEPLOY=true ./dev serve --beta
 SQLite tracks production and beta versions separately. The first notice
 has no previous version. Restarts on the same version are silent. Rolling
 back to a version with this feature also announces the transition.
-Clanker reserves one attempt before sending to avoid duplicate posts.
+The notification service reserves one attempt before sending to avoid duplicate posts.
 An interrupted or unconfirmed deployment notice is not retried.
 
 After an automatic Jellyfin refresh or redeploy, monitoring sends a separate

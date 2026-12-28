@@ -1,17 +1,17 @@
 # Builds and releases
 
-Versioned releases simplify TrueNAS SCALE deployments and make it easy to
-roll back to a known image. Each release includes an AMD64 build for the
-TrueNAS server and an ARM64 build for development on an Apple Silicon Mac.
+Each stable release publishes a multi-platform container image for TrueNAS
+SCALE (`linux/amd64`) and local development (`linux/arm64`). Versioned tags
+identify deployment and rollback targets.
 
-[Clanker CI](.github/workflows/clanker.yml) checks pull requests targeting
+[Clanker on Call CI](.github/workflows/clanker.yml) checks pull requests targeting
 `main` and pushes to `main`, including documentation changes. It runs lint,
 the React build and Playwright flows, both Python suites, Compose validation and an isolated AMD64 smoke test.
 No homelab secrets or model credentials belong in GitHub Actions.
 
 1. After checks pass on main, create a GitHub Release from the tested commit.
    Use a new tag such as `vX.Y.Z`. Publishing a stable release reruns verification
-   and then publishes Linux AMD64 and ARM64 images. Prereleases only run checks.
+   before publishing the image. Prereleases only run checks.
 2. Wait for the publish job. Check both platforms in its summary and confirm
    the GHCR package is private. Record the image index digest and previous
    deployment reference before upgrading. A release can exist even if CI fails.

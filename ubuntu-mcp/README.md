@@ -1,7 +1,7 @@
 # Ubuntu MCP server
 
 The server exposes three operations to anyone holding its bearer token.
-Clanker's agent client permits only the two diagnostic reads.
+The MCP client in Clanker on Call permits only the two diagnostic reads.
 
 | Tool | Effect |
 |---|---|
@@ -31,7 +31,7 @@ MCP_PORT=8765
 XMLTV_MOUNT=/mnt/xmltv
 ```
 
-From the repo root, set VM_USER to your Ubuntu login and copy only the
+From the repo root, set VM_USER to the Ubuntu SSH username and copy only the
 installer inputs. Use a clean source tree.
 
 ```bash
@@ -61,7 +61,7 @@ journalctl -u tvguide.service -n 20 --no-pager
 sudo -u clanker-on-call-mcp sudo -n -l
 ```
 
-From an authorized host, use the [agent preflight](../agent/README.md#preflight-from-your-mac)
+From an authorized host, use the [agent preflight](../agent/README.md#local-preflight)
 to verify `get_export_status`. Leave logs disabled unless needed. Both
 `systemctl start tvguide.service` and `tvguide_rerun_export` can change
 the production guide. Neither is required for verification.
