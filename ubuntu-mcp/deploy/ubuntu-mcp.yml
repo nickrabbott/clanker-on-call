@@ -1,0 +1,28 @@
+# Copy into .github/workflows/ in the PRIVATE deployment repository only.
+name: Deploy Ubuntu maintenance MCP
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Reviewed 40-character Clanker on Call main commit after CI passes
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: ubuntu-maintenance-deployment
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.event.repository.private && github.ref == 'refs/heads/main'
+    environment: ubuntu-maintenance
+    runs-on: [self-hosted, linux, ubuntu-mcp]
+    timeout-minutes: 10
+    steps:
+      - name: Install reviewed revision and check HTTPS
+        shell: bash
+        env:
+          REVISION: ${{ inputs.revision }}
+        run: |
+          set -euo pipefail
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          printf '%s\n' "$REVISION" | sudo -n /usr/local/sbin/deploy-clanker-maintenance

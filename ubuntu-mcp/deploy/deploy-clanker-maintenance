@@ -1,0 +1,30 @@
+#!/bin/bash -p
+# Root-owned. Never use a runner checkout, supplied URL, or working directory.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+cd /
+[[ $EUID == 0 && $# == 0 ]] || exit 1
+IFS= read -r -t 10 revision
+[[ $revision =~ ^[0-9a-f]{40}$ ]] || exit 1
+umask 077
+exec 9>/run/clanker-maintenance-deploy.lock
+flock -n 9 || exit 1
+work=$(mktemp -d /var/tmp/clanker-deploy.XXXXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+clean=(env -i PATH="$PATH" HOME=/root GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null)
+"${clean[@]}" git init -q --bare repo
+gitcmd=("${clean[@]}" git --git-dir=repo)
+"${gitcmd[@]}" fetch -q --no-tags --depth=1 https://github.com/nickrabbott/clanker-on-call.git refs/heads/main
+[[ $("${gitcmd[@]}" rev-parse FETCH_HEAD) == "$revision" ]] || {
+    echo "Revision differs from current main. Review the new commit first." >&2
+    exit 1
+}
+mkdir deploy
+for file in install-maintenance.sh maintenance_server.py server.py requirements.txt \
+    deploy/{maintenance_helper.py,clanker-maintenance.service,clanker-maintenance.sudoers}; do
+    "${gitcmd[@]}" show "$revision:ubuntu-mcp/$file" > "$file"
+done
+"${clean[@]}" /bin/bash ./install-maintenance.sh
+printf '%s\n' "$revision" > /etc/clanker-maintenance/revision
+echo "Verified Ubuntu maintenance MCP at $revision"

@@ -71,3 +71,89 @@ the production guide. Neither is required for verification.
 ```bash
 uv run --no-project --with-requirements requirements.txt --with pytest python -m pytest
 ```
+
+## Optional maintenance listener
+
+The diagnostic installer leaves maintenance disabled. The optional HTTPS
+listener has a separate account, systemd service and token. It reuses the
+root-owned diagnostic Python environment without upgrading it. The initial
+deployment permits previews only. Access to the maintenance token permits
+direct submission of any scope later enabled on the guest.
+
+### Private GitHub Actions deployment
+
+Keep the runner registered only to a private deployment repository with
+trusted administrators. Use a dedicated Linux account on the Ubuntu guest
+without general sudo, Docker, LXD or service group membership. Add the
+custom runner label `ubuntu-mcp` alongside the default labels. Keep public
+CI on GitHub-hosted workers. Never run pull request jobs on this runner.
+
+Copy [deploy/ubuntu-mcp.yml](deploy/ubuntu-mcp.yml) into
+`.github/workflows/ubuntu-mcp.yml` on the private repository's main branch.
+Restrict workflow edits and dispatch access to trusted operators. Configure
+the `ubuntu-maintenance` environment for main only and require reviewers
+where the account supports it. The manual dispatch is the deployment
+decision. The template does not enforce CI status or an additional reviewer.
+
+On Ubuntu, use an administrator account and a clean reviewed checkout
+outside the runner workspace. Prerequisites include the diagnostic MCP
+installation, Git, curl, OpenSSL, sudo, systemd and Python 3. Bootstrap once,
+replacing the example account and VM address.
+
+```bash
+cd ubuntu-mcp
+sudo ./bootstrap-runner.sh gha-runner 192.0.2.10
+sudo -l -U gha-runner
+```
+
+Bootstrap installs the fixed deploy command and a no-arguments sudo rule.
+Repeat only after reviewing changes to the wrapper. Restrict inbound TCP
+8766 to authorized agent hosts before starting the listener. The installer
+does not edit firewall rules.
+
+After public CI passes, copy the full reviewed commit SHA from main. In the
+private repo select **Actions → Deploy Ubuntu maintenance MCP → Run workflow**
+and supply that SHA. The root-owned wrapper fetches the current main tip
+independently, rejects mismatches and extracts only the deployment files.
+The runner cannot supply an installer path or repository URL. Public main
+is a root-code trust boundary. Protect it accordingly. To roll back, review
+and revert the change on main and dispatch the resulting commit.
+
+The installer checks the SDK version, installs missing python3-apt if needed,
+and provisions a separate service user, sudo rule, token and one-year
+self-signed IP certificate. It preserves existing credentials and grants.
+Deployment restarts only the maintenance listener and verifies HTTPS returns
+401 without credentials. A failed check requires inspection and does not
+automatically roll back. The last successful SHA is in
+`/etc/clanker-maintenance/revision`.
+
+### Validate before granting writes
+
+Transfer only `/etc/clanker-maintenance/server.pem` and the separate
+`/etc/clanker-maintenance/token` through a trusted channel to the agent's
+private storage. Keep the TLS private key on Ubuntu. Never put either
+credential in Actions logs or a repository. Set the agent CA path to the
+certificate and follow [operator configuration](../agent/README.md#operator-approved-maintenance).
+Use the same IPv4 address as the diagnostic VM endpoint. Plan certificate
+renewal before expiry and refresh the agent trust file when rotating it.
+
+With the guest allowlist empty, select the desired Ubuntu scopes on a
+beta agent and verify the preview-only banner, package counts and reboot
+status. The server rejects submissions independently of dashboard controls.
+Only after a separate grant, edit `MAINTENANCE_SCOPES` in
+`/etc/clanker-maintenance/env` as root and restart
+`clanker-maintenance.service`. Use a comma-separated subset of
+`security,all,reboot`. Clear the value and restart to revoke submissions.
+
+The helper uses local APT indexes. Refresh them through normal guest
+maintenance. Only candidates currently published in trusted Ubuntu security
+pockets seed the security plan. A newer candidate from another pocket can
+supersede a security version. Both scopes allow new dependencies. The all option also selects
+upgradable installed packages from other trusted repositories. Plans reject removals, downgrades, held changes,
+untrusted candidates, broken dependencies and more than 500 changes.
+A transient systemd unit recomputes the approved digest and checks that
+the export is idle. It verifies installed versions after the transaction.
+Each digest is reserved once in /var/lib/clanker-maintenance. If a job fails
+or times out, inspect the host and the clanker-maintenance-job transient unit
+journal before clearing a reservation. Package scripts can restart services.
+A guest reboot always requires a separate request and a reboot-required marker.

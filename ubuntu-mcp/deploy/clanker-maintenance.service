@@ -1,0 +1,15 @@
+[Unit]
+Description=Clanker on Call Ubuntu maintenance MCP
+After=network-online.target
+
+[Service]
+User=clanker-maintenance
+Group=clanker-maintenance
+EnvironmentFile=/etc/clanker-maintenance/env
+ExecStart=/opt/clanker-on-call-mcp/venv/bin/python /opt/clanker-on-call-mcp/maintenance/maintenance_server.py
+Restart=on-failure
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

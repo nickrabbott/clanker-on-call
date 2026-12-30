@@ -1,0 +1,1 @@
+clanker-maintenance ALL=(root) NOPASSWD: /usr/local/sbin/clanker-maintenance ""

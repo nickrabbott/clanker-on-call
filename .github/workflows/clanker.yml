@@ -27,6 +27,9 @@ jobs:
           uvx ruff@0.14.10 check --target-version py313 --select E9,F63,F7,F82 agent
           uvx ruff@0.14.10 check --target-version py310 --select E9,F63,F7,F82 ubuntu-mcp
           sh -n agent/smoke-docker.sh
+          for script in ubuntu-mcp/*.sh ubuntu-mcp/deploy/deploy-clanker-maintenance; do
+            bash -n "$script"
+          done
           docker compose --env-file agent/deploy.env.example -f agent/compose.yaml config -q
       - uses: actions/setup-node@v6
         with:
