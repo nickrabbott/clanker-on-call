@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { RefreshCw, Activity } from 'lucide-react'
+import { MaintenancePage } from './components/MaintenancePage'
 import { ConfigurationPage } from './components/ConfigurationPage'
 import { Sidebar } from './components/Sidebar'
 import { Button } from './components/ui/button'
@@ -119,6 +120,7 @@ export default function App() {
           </Button>
         </header>
         <Routes>
+          <Route path="/maintenance" element={<MaintenancePage />} />
           <Route path="/services" element={<Navigate to="/" replace />} />
           <Route path="/incidents/:id" element={<Detail kind="incident" />} />
           <Route path="/investigations/:id" element={<Detail kind="investigation" />} />

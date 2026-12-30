@@ -362,3 +362,33 @@ expected stopped guest by name and ID. The incident ledger reserves one attempt
 before submission. VM starts share a separate 15-minute cooldown. Recovery
 requires observing the original guest running. Guest services retain their own
 checks. Power cycling remains a manual operation.
+
+### Application maintenance
+
+The monitor starts an independent read-only discovery task when TrueNAS is
+configured. It queries the pinned app inventory at startup and every six
+hours. A failed inventory read leaves the prior SQLite snapshot intact and
+retries after 15 minutes. Optional catalog previews have a separate time
+budget. Dashboard reads never issue TrueNAS requests. Maintenance does
+not open incidents or grant upgrade access.
+
+The latest successful inventory and two independent notification histories
+are keyed by TrueNAS host and port. Each channel reserves changes before
+delivery to prevent duplicate messages across restarts. An unconfirmed send
+requires manual review. Upstream review is opt-in. A fixed application-to-repository map and numeric
+version parser constrain GitHub release requests. Exact published target tags qualify, including pre-releases.
+Drafts and missing classification flags are rejected. Release text is untrusted. A fresh provider session receives the public
+project, target version and bounded notes. A single structured response is
+validated against separate urgency and deployment risk ratings and a verbatim
+quote from one visible excerpt. Notes exceeding 16,000 characters use
+the first 12,000 and last 4,000 characters with an explicit omission marker in the UI.
+No tool calls are dispatched. Assessment cannot authorize an upgrade. SQLite
+reserves a configurable number of attempts per rolling day (default eight)
+independently of incident quota
+and caches results by release content for 30 days.
+
+The bundled release registry accepts optional operator-supplied TOML
+overrides. Validated owner/repository pairs and numeric tags keep the
+GitHub request origin fixed. Lookup failures expose attempted public tag
+links. Assessment failures preserve the retrieved notes. Diagnostic fields
+exclude raw exceptions, model output and HTTP response bodies.

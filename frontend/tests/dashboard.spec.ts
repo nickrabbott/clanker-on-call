@@ -343,13 +343,6 @@ test('overview keeps each activity link below its list across layouts', async ({
   expect(top.bottom).toBeLessThanOrEqual(bottom.top)
 })
 
-test('incident without a comparison explains missing history', async ({ page }) => {
-  await page.route('**/api' + incidentPath, (route) =>
-    route.fulfill({ json: { ...incident, recurrence: null } }))
-  await page.goto(incidentPath)
-  await expect(page.getByText(/Comparisons need three prior days/)).toBeVisible()
-})
-
 test('VM incidents degrade TrueNAS independently of guest MCP connectivity', async ({ page }) => {
   await page.route('**/api/status', (route) =>
     route.fulfill({
@@ -368,4 +361,112 @@ test('VM incidents degrade TrueNAS independently of guest MCP connectivity', asy
   await expect(nas.locator('.badge').first()).toHaveText('degraded')
   const ubuntu = page.getByRole('article', { name: 'Ubuntu' })
   await expect(ubuntu.locator('.badge').first()).toHaveText('unknown')
+})
+
+test('maintenance shows stale inventory, image-only updates and plain-text notes', async ({ page }) => {
+  await page.route('**/api/maintenance', (route) => route.fulfill({ json: {
+    enabled: true, failed: true, scanned: now, apps: [
+      { name: 'metrics', state: 'RUNNING', human_version: '1', upgrade_available: true,
+        latest_version: '2', changelog: '<img src=x> Fix' },
+      { name: 'reader', state: 'STOPPED', human_version: '1', image_updates_available: true },
+    ],
+  }}))
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Maintenance' }).click()
+  await page.reload()
+  await expect(page.getByRole('alert')).toContainText('Latest scan failed')
+  await expect(page.getByText('Container image update available')).toBeVisible()
+  await page.getByText('TrueNAS release notes').click()
+  await expect(page.getByText('<img src=x> Fix')).toBeVisible()
+  await expect(page.locator('img')).toHaveCount(0)
+})
+
+test('incident without a comparison explains missing history', async ({ page }) => {
+  await page.route('**/api' + incidentPath, (route) =>
+    route.fulfill({ json: { ...incident, recurrence: null } }))
+  await page.goto(incidentPath)
+  await expect(page.getByText(/Comparisons need three prior days/)).toBeVisible()
+})
+
+test('release assessment links the target and displays evidence as text', async ({ page }) => {
+  const url = 'https://github.com/amir20/dozzle/releases/tag/v2.0.0'
+  await page.route('**/api/maintenance', (route) => route.fulfill({ json: {
+    enabled: true, scanned: now, apps: [{
+      name: 'dozzle', state: 'RUNNING', version: '1', human_version: 'v1.0.0_1', upgrade_available: true,
+      latest_version: '2', upgrade_human_version: '2.0.0_2',
+      release: { project: 'amir20/dozzle', target: '2.0.0', url, prerelease: true, truncated: true, ending: 'Migration required', notes: '<img src=x> Updated parser' },
+      assessment: { urgency: 'medium', deployment_risk: 'high', risk_rationale: 'Migration', summary: 'Parser updated', rationale: 'Reliability fix',
+        breaking_changes: 'Not stated', evidence: 'Updated parser' },
+    }],
+  }}))
+  await page.goto('/maintenance')
+  await expect(page.locator('.version-change strong')).toHaveText(['1.0.0', '2.0.0'])
+  await expect(page.locator('.version-change .sr-only')).toHaveText(['Installed', 'Available'])
+  await expect(page.locator('.version-change svg')).toBeVisible()
+  await expect(page.locator('.catalog-version svg')).toBeVisible()
+  await expect(page.getByText('medium urgency')).toBeVisible()
+  await expect(page.getByText('Pre-release')).toBeVisible()
+  await expect(page.getByText('high deployment risk')).toBeVisible()
+  await expect(page.getByText(/Partial notes/)).toBeVisible()
+  await page.getByText('AI assessment').click()
+  await expect(page.locator('blockquote')).toContainText('Updated parser')
+  await expect(page.getByRole('link', { name: /amir20/ })).toHaveAttribute('href', url)
+  await page.getByText('Upstream release notes').click()
+  await expect(page.getByText('<img src=x> Updated parser')).toBeVisible()
+  await expect(page.getByText('Migration required')).toBeVisible()
+  await expect(page.locator('img')).toHaveCount(0)
+})
+
+test('failed lookup links the exact release tags attempted', async ({ page }) => {
+  const tag = 'https://github.com/Sonarr/Sonarr/releases/tag/'
+  await page.route('**/api/maintenance', (route) => route.fulfill({ json: {
+    enabled: true, scanned: now, apps: [{
+      name: 'sonarr', state: 'RUNNING', human_version: '5.0.0.3119_1.3.44',
+      release_status: 'Release lookup failed · GitHub returned HTTP 403',
+      release_attempts: [tag + 'v5.0.0.3190', tag + '5.0.0.3190'],
+    }],
+  }}))
+  await page.goto('/maintenance')
+  await expect(page.getByText(/GitHub returned HTTP 403/)).toBeVisible()
+  await expect(page.locator('article a')).toHaveCount(2)
+  await expect(page.locator('article a').last()).toHaveAttribute('href', tag + '5.0.0.3190')
+})
+
+test('catalog-only update shows the application version once', async ({ page }) => {
+  await page.route('**/api/maintenance', (route) => route.fulfill({ json: {
+    enabled: true, scanned: now, apps: [{
+      name: 'dozzle', state: 'RUNNING', version: '1.1.81', human_version: 'v11.6.3_1.1.81',
+      upgrade_available: true, latest_version: '1.1.86', upgrade_human_version: '11.6.3_1.1.86',
+      release_status: 'Catalog change · application version unchanged',
+    }],
+  }}))
+  await page.goto('/maintenance')
+  await expect(page.locator('.version-change strong')).toHaveText(['11.6.3'])
+  await expect(page.getByText('· app version unchanged')).toBeVisible()
+  await expect(page.getByText(/Catalog change/)).toHaveCount(0)
+  await expect(page.locator('.catalog-version span:not(.sr-only)')).toHaveText(['Catalog 1.1.81', '1.1.86'])
+  await expect(page.locator('.catalog-version svg')).toBeVisible()
+})
+
+test('maintenance cards align despite differing metadata', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 920 })
+  const app = { state: 'RUNNING', version: '1', human_version: '2.0_1', upgrade_available: true,
+    latest_version: '2', upgrade_human_version: '2.0_2', release_status: 'No verified upstream mapping' }
+  await page.route('**/api/maintenance', (route) => route.fulfill({ json: {
+    enabled: true, scanned: now, apps: [
+      { ...app, name: 'reader' },
+      { ...app, name: 'metrics', upgrade_human_version: '3.0_2', changelog: 'Fixes',
+        release_status: 'Assessment deferred · retry cooldown', eligible_at: now + 3600 },
+      { ...app, name: 'video', image_updates_available: true },
+      { ...app, name: 'music', state: 'STOPPED' },
+    ],
+  }}))
+  await page.goto('/maintenance')
+  await expect(page.getByText(/Eligible/)).toBeVisible()
+  await expect(page.getByText('No verified upstream mapping')).toHaveCount(0)
+  const cards = await page.locator('article').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()))
+  expect(new Set(cards.map(card => card.height)).size).toBe(1)
+  expect(cards[1].left - cards[0].right).toBe(16)
+  expect(cards[2].top - cards[0].bottom).toBe(16)
+  expect(cards[3].top).toBe(cards[2].top)
 })

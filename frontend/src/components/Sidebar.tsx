@@ -1,4 +1,4 @@
-import { Activity, Bot, LayoutDashboard, ClipboardList, TriangleAlert, Settings } from 'lucide-react'
+import { Activity, Bot, Wrench, LayoutDashboard, ClipboardList, TriangleAlert, Settings } from 'lucide-react'
 import { NavLink } from 'react-router'
 import type { Snapshot } from '../useSnapshot'
 
@@ -6,6 +6,7 @@ const links = [
   { path: '/', label: 'Overview', icon: LayoutDashboard },
   { path: '/incidents', label: 'Incidents', icon: TriangleAlert },
   { path: '/investigations', label: 'Investigations', icon: ClipboardList },
+  { path: '/maintenance', label: 'Maintenance', icon: Wrench },
   { path: '/configuration', label: 'Configuration', icon: Settings },
 ]
 

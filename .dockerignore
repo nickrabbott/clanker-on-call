@@ -3,6 +3,7 @@
 !agent/uv.lock
 !agent/clanker_on_call/**/*.py
 !agent/clanker_on_call/dashboard.html
+!agent/clanker_on_call/repositories.toml
 !agent/clanker_on_call/prompts/*.md
 !frontend/package.json
 !frontend/package-lock.json

@@ -1,0 +1,10 @@
+# Exact TrueNAS catalog app name to upstream GitHub owner/repository.
+[repositories]
+dozzle = "amir20/dozzle"
+grafana = "grafana/grafana"
+sonarr = "Sonarr/Sonarr"
+radarr = "Radarr/Radarr"
+sabnzbd = "sabnzbd/sabnzbd"
+wger = "wger-project/wger"
+glance = "glanceapp/glance"
+jellyfin = "jellyfin/jellyfin"

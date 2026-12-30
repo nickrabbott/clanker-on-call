@@ -18,6 +18,8 @@ from clanker_on_call.config import (
     investigation_tools, load_checks, load_jellyfin, load_truenas, load_schedule, model_provider, vm_scope,
 )
 from clanker_on_call.history import History
+from clanker_on_call.maintenance import Maintenance
+from clanker_on_call.releases import ReleaseReview, assess
 from clanker_on_call.incidents.models import Incident, IncidentState
 from clanker_on_call.incidents.recurrence import with_history
 from clanker_on_call.incidents.policy import resolve_policy
@@ -42,6 +44,7 @@ def positive(key, default):
 
 
 class Runtime:
+    maintenance = None
     allow_refresh = False
     allow_redeploy = False
     vm_starts = frozenset()
@@ -66,6 +69,18 @@ class Runtime:
         self.checks = load_checks()
         self.service_secrets = (get_setting("JELLYFIN_API_KEY"), get_setting("VM_MCP_TOKEN"))
         if get_setting("TRUENAS_URL", ""):
+            mode = get_setting("CLANKER_RELEASE_REVIEW", "off").lower()
+            if mode not in ("off", "notes", "assess"):
+                raise SettingError("CLANKER_RELEASE_REVIEW must be off, notes or assess")
+            reviews = None
+            if mode != "off":
+                review_limit = positive("CLANKER_DAILY_RELEASE_REVIEWS", "8")
+                try:
+                    reviews = ReleaseReview(self.history, self.review_release if mode == "assess" else None,
+                                            get_setting("CLANKER_RELEASE_REGISTRY_PATH", ""), review_limit)
+                except (OSError, ValueError):
+                    raise SettingError("Cannot read release repository registry. Check the TOML file and mappings.") from None
+            self.maintenance = Maintenance(self.history, load_truenas(), reviews)
             self.service_secrets += (get_setting("TRUENAS_API_KEY"),)
         self.tools = investigation_tools()
         self.provider = model_provider()
@@ -89,7 +104,7 @@ class Runtime:
             logging.error("Investigation setup failed (%s)", type(error).__name__)
             self.history.update(incident, [], StopReason.ERROR.value)
 
-    async def _execute(self, incident, guidance, fingerprint="", incident_id=None, *, reserved=False):
+    async def model_session(self):
         if self.provider == "openai":
             from clanker_on_call.providers.chatgpt import access_token, USAGE
             from clanker_on_call.providers.openai import OpenAIModel
@@ -103,7 +118,15 @@ class Runtime:
             model, key = self.credentials()
             adapter = AnthropicModel
             connect = partial(AsyncAnthropic, api_key=key, max_retries=0, timeout=60)
-        secrets = (key, *self.service_secrets)
+        return adapter, connect, model, (key, *self.service_secrets)
+
+    async def review_release(self, release):
+        adapter, connect, model, secrets = await self.model_session()
+        async with connect() as client:
+            return await assess(adapter(client, model, secrets), release, self.limits.max_output_tokens)
+
+    async def _execute(self, incident, guidance, fingerprint="", incident_id=None, *, reserved=False):
+        adapter, connect, model, secrets = await self.model_session()
         incident = replace(incident, summary=redact(incident.summary[:2048], secrets))
         if not reserved:
             blocked = self.history.reserve(incident, fingerprint, self.daily, self.limits.deadline_seconds,
@@ -298,4 +321,15 @@ class Runtime:
         async with asyncio.TaskGroup() as tasks:
             if provider:
                 tasks.create_task(deliver())
-            await scheduler.run(record)
+            worker = None
+            if self.maintenance:
+                beta = self.webhook_setting == "BETA_SLACK_WEBHOOK_URL"
+                updates = None
+                if provider and get_setting("CLANKER_NOTIFY_APP_UPDATES", "false").lower() == "true":
+                    updates = provider if beta else SlackWebhook(get_setting("APP_UPDATES_SLACK_WEBHOOK_URL"))
+                worker = tasks.create_task(self.maintenance.run(updates, origin, beta))
+            try:
+                await scheduler.run(record)
+            finally:
+                if worker:
+                    worker.cancel()

@@ -1,4 +1,4 @@
-"""Private dashboard with one explicitly authorized manual action."""
+"""Private dashboard with explicitly authorized manual actions."""
 
 import asyncio
 import time
@@ -153,12 +153,17 @@ def dashboard(runtime, *, local=False):
         return JSONResponse({"id": str(run.id)}, status_code=202, headers=headers,
                             background=BackgroundTask(runtime.finish_reserved, run, data.guidance, identifier))
 
+    def maintenance(request):
+        service = getattr(runtime, "maintenance", None)
+        return JSONResponse(service.snapshot() if service else {"enabled": False}, headers=headers)
+
     def health(request):
         return PlainTextResponse("OK", headers=headers)
 
     routes = [
         Route("/", home),
         Route("/api/status", status),
+        Route("/api/maintenance", maintenance),
         Route("/api/configuration", configuration),
         Route("/incidents/{identifier:uuid}", incident),
         Route("/api/incidents/{identifier:uuid}", incident),
@@ -168,6 +173,6 @@ def dashboard(runtime, *, local=False):
         Route("/healthz", health),
     ]
     if built:
-        routes.extend(Route(path, home) for path in ("/services", "/incidents", "/investigations", "/configuration"))
+        routes.extend(Route(path, home) for path in ("/services", "/maintenance", "/incidents", "/investigations", "/configuration"))
         routes.append(Mount("/assets", app=StaticFiles(directory=dist / "assets")))
     return Starlette(routes=routes, lifespan=lifespan)

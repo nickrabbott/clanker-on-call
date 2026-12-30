@@ -555,7 +555,7 @@ Set TRUENAS_URL to the direct HTTPS origin including port, TRUENAS_CERT_SHA256
 to the verified leaf fingerprint (64 hex digits, optionally colon-separated)
 and TRUENAS_API_KEY to the raw key. Compose reads the key from
 `AGENT_DIR/secrets/truenas_api_key`. Leave the URL empty to disable this integration.
-Treat the key as administrative. The upgrade preview uses a read-only POST. Only the optional Jellyfin redeploy changes app state.
+Treat the key as administrative. The upgrade preview uses a read-only POST. Optional Jellyfin redeploys and operator-approved Jellyfin catalog upgrades change app state.
 
 The SHA-256 pin replaces CA, expiry and hostname checks for this connection.
 Obtain it independently on the NAS console. On rotation, verify the new
@@ -690,3 +690,85 @@ Linked investigations receive this context automatically. Frequent failures
 can still indicate a service problem. Recommendations may cover operational
 changes, alert tuning and the warning time at risk. Configuration changes
 require operator review. History retention limits the available evidence.
+
+### Application maintenance
+
+With TrueNAS configured, open **Maintenance** to review available catalog
+and image updates. Discovery runs at startup and every six hours. A failed
+scan retries after 15 minutes and leaves the last successful inventory visible.
+Dashboard refresh rereads the stored inventory. The first 20 eligible catalog
+updates in name order share a 45-second preview budget. Missing release notes
+do not indicate a low-risk update. The page defaults to read-only access.
+
+Optional Slack digests require both `CLANKER_SLACK_ALERTS=true` and
+`CLANKER_NOTIFY_APP_UPDATES=true`. Production uses a dedicated
+`APP_UPDATES_SLACK_WEBHOOK_URL_FILE` (Compose mounts
+`/run/secrets/app_updates_slack_webhook_url`). Beta uses the beta Slack
+webhook. The first enabled scan announces outstanding updates. Subsequent
+digests cover changed versions or availability flags. Two successive image
+changes with identical versions and flags cannot be distinguished. Delivery
+is attempted once per change. Use `--no-notify` to suppress delivery.
+
+### Upstream release review
+
+Set `CLANKER_RELEASE_REVIEW` in the runtime environment and restart the server.
+
+| Value | Behavior |
+|---|---|
+| `off` (default) | Use TrueNAS inventory and catalog notes only |
+| `notes` | Fetch public GitHub notes for verified target versions |
+| `assess` | Also request an advisory summary, urgency, rationale, evidence and breaking changes from the configured model |
+
+Both opt-in modes disclose project and version requests to GitHub. The
+application mapping covers Dozzle, Grafana, Sonarr, Radarr, SABnzbd, wger,
+Glance and Jellyfin. Discovery compares installed and target application
+versions after removing the matching TrueNAS catalog suffix. Custom apps,
+unchanged application versions and unknown image targets skip upstream
+lookup. Exact numeric tags with or without a leading v are eligible for both
+published releases and pre-releases. Drafts are excluded. The target notes can omit changes from intermediate releases.
+
+Assessment sends the public project, target version and release text to the
+configured provider. It uses model quota independently of `CLANKER_AUTO`,
+`--no-notify` and incident limits. Beta also uses real upstream and model
+services when enabled. Each scan has a 90-second enrichment budget. Notes
+over 16,000 characters use the first 12,000 and last 4,000 characters in
+one assessment. The dashboard and Slack flag partial notes. SQLite limits
+attempts to `CLANKER_DAILY_RELEASE_REVIEWS` (default 8) per rolling 24 hours,
+including failures, and caches
+successful assessments for 30 days. Changed notes can trigger a new review.
+
+Urgency and deployment risk are rated independently as high, medium, low
+or unknown. A pre-release label alone does not establish urgency. The cited excerpt must occur
+in the notes. Review the linked release before acting. Matching a quote
+cannot establish local impact or the accuracy of every model claim.
+Slack digests include available assessments at delivery time. A later
+assessment alone does not trigger another notification.
+
+#### Add GitHub repositories
+
+The bundled [registry](clanker_on_call/repositories.toml) maps catalog names
+to GitHub repositories. Set `CLANKER_RELEASE_REGISTRY_PATH` to a local TOML
+file to add entries or replace individual defaults. For example, set
+`CLANKER_RELEASE_REGISTRY_PATH=../secrets/dev/repositories.toml` in the local
+infrastructure settings when running from agent/. Compose can read
+`/run/secrets/repositories.toml` from the existing secrets mount.
+
+```toml
+[repositories]
+example-app = "example-org/example-project"
+```
+
+Review ownership before adding an entry. Use the exact catalog name and
+an owner/repository pair. Restart the server to reload. Existing numeric
+version and published tag rules apply. Invalid registry files prevent startup
+when review is enabled with TrueNAS configured.
+
+The Maintenance page links attempted tags when lookup fails. Assessment
+failures preserve the release link and notes. Log messages identify the
+stage, application, target version and public tag links. Missing image
+versions and unchanged application versions skip GitHub requests.
+
+Deferred assessments distinguish the rolling daily limit from a 24-hour
+retry cooldown for an unsuccessful review. Eligibility is the earliest
+possible time. A subsequent scan must still find the update and have
+capacity. Raising the daily limit does not clear a retry cooldown.

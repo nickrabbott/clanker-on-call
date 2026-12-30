@@ -9,7 +9,7 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     proxy: {
-      '^/api/(status|configuration|incidents/[a-f0-9-]+(/investigations)?|investigations/[a-f0-9-]+)$': {
+      '^/api/(status|maintenance(/decision)?|configuration|incidents/[a-f0-9-]+(/investigations)?|investigations/[a-f0-9-]+)$': {
         target: 'http://127.0.0.1:8080',
         changeOrigin: false,
       },

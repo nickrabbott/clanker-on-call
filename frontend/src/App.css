@@ -282,7 +282,81 @@
     border-radius: 6px;
     padding: 3px 7px;
   }
+  .versions {
+    margin: 12px 0 16px;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  .version-change,
+  .catalog-version {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+  .version-change {
+    font-size: 1rem;
+    letter-spacing: -0.01em;
+  }
+  .version-change strong {
+    font-weight: 550;
+  }
+  .version-change svg {
+    width: 1em;
+    height: 1em;
+    color: var(--color-primary);
+  }
+  .version-change small,
+  .catalog-version {
+    color: var(--color-muted-foreground);
+    font-size: 0.8125rem;
+    letter-spacing: normal;
+  }
+  .catalog-version {
+    margin-top: 3px;
+    gap: 5px;
+  }
+  .maintenance-grid.split {
+    align-items: stretch;
+    gap: 16px;
+  }
+  @media (min-width: 1081px) {
+    .maintenance-grid:not(:has(details[open])) {
+      grid-auto-rows: 1fr;
+    }
+  }
+  .maintenance-grid article {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .maintenance-grid .section-title {
+    margin: 0 0 12px;
+  }
+  .maintenance-grid details {
+    margin-top: 5px;
+  }
+  .maintenance-grid details[open] {
+    max-height: 280px;
+    overflow-y: auto;
+  }
+  .maintenance-grid details p,
+  .maintenance-grid blockquote {
+    margin: 8px 0;
+  }
+  .maintenance-grid .badge[data-state='stopped'] {
+    background: #293842;
+    color: var(--color-muted-foreground);
+  }
+  .release-review blockquote {
+    border-left: 2px solid var(--color-primary);
+    padding-left: 10px;
+    color: var(--color-muted-foreground);
+    font-size: 0.88rem;
+  }
   .badge:is(
+    [data-state='low_deployment_risk'],
+    [data-state='running'],
+    [data-state='low_urgency'],
     [data-state='healthy'],
     [data-state='ok'],
     [data-state='completed'],
@@ -294,6 +368,8 @@
     background: #5de3bf14;
   }
   .badge:is(
+    [data-state='high_deployment_risk'],
+    [data-state='high_urgency'],
     [data-state='down'],
     [data-state='failing'],
     [data-state='open'],
