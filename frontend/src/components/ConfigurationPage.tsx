@@ -5,6 +5,7 @@ interface Configuration {
   provider: string
   model: string | null
   slack: boolean
+  slack_approval?: string
   daily: number
   history_days: number
   turns: number
@@ -85,6 +86,7 @@ export function ConfigurationPage({ data }: { data: Snapshot }) {
             />
             <Setting label="Model" value={config.model ?? 'Not configured'} />
             <Setting label="Slack notifications" value={config.slack} />
+            <Setting label="Slack approval connection" value={config.slack_approval ?? 'Unknown'} />
             <Setting label="History retention" value={config.history_days + ' days'} />
           </dl>
         </section>

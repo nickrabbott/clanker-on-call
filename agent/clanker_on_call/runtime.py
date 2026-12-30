@@ -24,7 +24,8 @@ from clanker_on_call.releases import ReleaseReview, assess
 from clanker_on_call.incidents.models import Incident, IncidentState
 from clanker_on_call.incidents.recurrence import with_history
 from clanker_on_call.incidents.policy import resolve_policy
-from clanker_on_call.notifications import NotificationProvider
+from clanker_on_call.notifications.maintenance_watch import MaintenanceWatch
+from clanker_on_call.notifications import NotificationProvider, slack_approvals
 from clanker_on_call.notifications.messages import investigation_notice
 from clanker_on_call.notifications.incidents import deliver_pending
 from clanker_on_call.notifications.operations import announce_deployment, deliver_remediations, release_version
@@ -47,6 +48,7 @@ def positive(key, default):
 class Runtime:
     maintenance = None
     approvals = None
+    slack_gate = None
     allow_refresh = False
     allow_redeploy = False
     vm_starts = frozenset()
@@ -85,6 +87,8 @@ class Runtime:
             self.maintenance = Maintenance(self.history, load_truenas(), reviews)
             self.service_secrets += (get_setting("TRUENAS_API_KEY"),)
         self.approvals = approvals.configured(self.history)
+        if self.approvals and "redeploy" in self.approvals.scopes:
+            self.allow_redeploy = False
         self.tools = investigation_tools()
         self.provider = model_provider()
         if self.auto:
@@ -228,8 +232,13 @@ class Runtime:
                 raise SettingError(f"{key} must be low, medium or high") from None
         provider = self.notification_provider()
         origin = dashboard_url()
+        beta = self.webhook_setting == "BETA_SLACK_WEBHOOK_URL"
+        self.slack_gate = slack_approvals.configured(self.approvals, beta=beta, muted=self.suppress_notifications)
         self.schedules = {name: load_schedule(name, self.interval) for name in policies}
         scheduler = self.scheduler = Scheduler(self.checks, self.schedules)
+        watch = None
+        if self.approvals:
+            watch = self.slack_gate.watch if self.slack_gate else MaintenanceWatch(None, self.approvals)
         candidates = {}
         latest = {}
         pending_delivery = set()
@@ -316,6 +325,9 @@ class Runtime:
             if provider:
                 pending_delivery.add(name)
                 ready.set()
+            if (name == "jellyfin" and states[name] == IncidentState.OPEN and watch
+                    and "redeploy" in self.approvals.scopes):
+                watch.recheck.set()
             scheduler.verifying.discard(name)
             if states[name] in (IncidentState.OPEN, IncidentState.RECOVERING):
                 coordinate(replace(result, summary=detail), states[name])
@@ -324,10 +336,11 @@ class Runtime:
         async with asyncio.TaskGroup() as tasks:
             if provider:
                 tasks.create_task(deliver())
+            socket = tasks.create_task(self.slack_gate.run()) if self.slack_gate else None
+            discovery = tasks.create_task(watch.run()) if watch and not self.slack_gate else None
             verifier = tasks.create_task(self.approvals.run()) if self.approvals else None
             worker = None
             if self.maintenance:
-                beta = self.webhook_setting == "BETA_SLACK_WEBHOOK_URL"
                 updates = None
                 if provider and get_setting("CLANKER_NOTIFY_APP_UPDATES", "false").lower() == "true":
                     updates = provider if beta else SlackWebhook(get_setting("APP_UPDATES_SLACK_WEBHOOK_URL"))
@@ -335,6 +348,10 @@ class Runtime:
             try:
                 await scheduler.run(record)
             finally:
+                if socket:
+                    socket.cancel()
+                if discovery:
+                    discovery.cancel()
                 if verifier:
                     verifier.cancel()
                 if worker:

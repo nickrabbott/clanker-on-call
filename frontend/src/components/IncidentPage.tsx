@@ -6,6 +6,16 @@ import { local, serviceName } from '../display'
 import { Badge, RunList, Stats } from './Common'
 import { Button } from './ui/button'
 
+import { MaintenanceActions } from './MaintenanceActions'
+import { type Controls } from '../maintenance'
+
+function IncidentMaintenance({ id }: { id: string }) {
+  const { data } = useRecord<Controls>('/api/maintenance')
+  const entry = data?.availability?.redeploy
+  const eligible = data?.actions?.includes('redeploy') && entry?.incident === id && entry.state === 'ready'
+  return <MaintenanceActions {...data} incident={id} actions={eligible ? ['redeploy'] : []} />
+}
+
 const reasons = {
   failure: 'Repeated failed checks',
   unknown: 'Repeated inconclusive checks',
@@ -119,6 +129,8 @@ export function IncidentPage({ id }: { id: string }) {
         {item.opening_reason ? reasons[item.opening_reason] : 'Waiting for confirmation'} · #
         {item.id.slice(0, 8)}
       </p>
+      {item.check === 'jellyfin' && item.state === 'open' && item.last_status === 'failing' &&
+        <IncidentMaintenance key={item.id} id={item.id} />}
       <Stats
         items={[
           ['Last check', item.last_status],

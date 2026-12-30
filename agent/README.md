@@ -405,7 +405,7 @@ and paused to validate the counts. No session details are returned.
 A running, non-custom app, a fresh unhealthy response and zero occupied
 sessions are required. Paused or uncertain playback, unreachable services
 and ambiguous state require human intervention. The incident records
-approval requirements. No approval button or automatic override is available.
+approval requirements. Supervised redeployment has its own grant below.
 An idle observation expires after five seconds. A client could still start
 playback between that observation and the redeployment.
 
@@ -783,6 +783,7 @@ the configured hosts. Notification settings do not restrict maintenance.
 | Grant | Scope | Verification |
 |---|---|---|
 | `jellyfin` | Running Jellyfin catalog app on the direct TrueNAS host, exact catalog target | Successful upgrade job, running target version, healthy API and authenticated session read |
+| `redeploy` | Recreate the installed Jellyfin version for an open, failing API incident | Successful redeploy job, same running version, healthy API and authenticated session read |
 | `security` | Trusted Ubuntu security candidates plus required dependencies disclosed in the preview | Installed package versions and export readiness |
 | `all` | All eligible upgrades from trusted repositories, including third-party packages and new dependencies | Same package and export checks |
 | `reboot` | Separate Ubuntu reboot when the guest reports a pending reboot | Changed boot ID and export readiness |
@@ -790,7 +791,16 @@ the configured hosts. Notification settings do not restrict maintenance.
 Use the local loopback dashboard or configure Cloudflare Access as for
 manual investigations. Restrict the Access application to trusted operators.
 Any admitted identity can approve enabled actions. Check DVR recordings
-manually before a Jellyfin upgrade. Active and paused playback block it.
+manually before a Jellyfin upgrade or redeploy. Active and paused playback block both.
+
+Add `redeploy` to `CLANKER_MAINTENANCE_ACTIONS` to require approval for
+Jellyfin redeployment. This takes precedence over `CLANKER_ALLOW_JELLYFIN_REDEPLOY`
+on that agent. Disable the automatic grant on any other agent monitoring
+the same host. An open Jellyfin availability incident prompts a Slack check
+when interactive approvals are connected. Guide failures, external HTTPS
+failures and unknown API health do not qualify. Approval rechecks the
+incident, installed version, direct API failure and idle playback. Each
+incident permits one submission. The `jellyfin` upgrade grant remains separate.
 Other catalog apps and standalone image pulls remain read-only.
 
 Ubuntu operations require the [separate guest listener](../ubuntu-mcp/README.md#optional-maintenance-listener).
@@ -803,8 +813,73 @@ The export timer must be active, the share mounted and the last export
 successful and idle. Updates can restart services. Monitoring continues
 during maintenance and may generate incidents.
 
-Previews expire after five minutes. Review the exact changes before approval.
+Dashboard previews expire after five minutes. Delivered Slack requests have no time limit. Review the exact changes before approval.
 A blocked decision requires a new preview. Check the host directly after
 a failed or unconfirmed operation before attempting further changes. The
 inventory follows its normal six-hour scan interval. Activity tracks
 verification separately. There is no automatic rollback or retry.
+
+### Maintenance availability
+
+The dashboard links each actionable plan to its resource card. The Ubuntu
+guest appears under Virtual machines even without TrueNAS inventory.
+Preview-only plans stay on the card. Jellyfin upgrades appear under
+Applications. Open the matching availability incident to review a redeploy.
+Background checks run every 15 minutes even with Slack disabled. Each
+review fetches a fresh plan and each approval repeats the safety checks.
+
+### Slack maintenance approvals
+
+Clanker on Call checks for actionable maintenance when Slack connects at
+startup and every 15 minutes afterward. Each eligible scope gets a Slack
+message when its plan first appears or changes. SQLite remembers delivery
+across restarts. Rejecting a plan silences that unchanged plan until it
+clears or changes. Discovery never executes maintenance.
+Approvals are off by default. This is independent of incoming webhook alerts.
+`--no-notify` disables the interactive connection as well. The authenticated
+dashboard remains an alternative decision channel. Enabling Slack delegates
+decision authority for automatic and manually shared previews to one Slack
+member. Keep the channel private. App names, versions and counts are visible
+to channel members. The detailed plan opens for the authorized member only.
+
+1. Create a dedicated Slack app from [the beta manifest](config/slack-approvals.yaml).
+   Install it in the workspace, enable interactivity and Socket Mode, and
+   invite the bot to the intended channel. The bot needs only `chat:write`.
+   No inbound callback or Cloudflare Access exception is required.
+2. In Basic Information generate an app-level token with `connections:write`.
+   Store that token (`xapp-`) and the installed bot token (`xoxb-`) in separate
+   private files. Use the file paths in [the credential example](config/credentials.env.example).
+   Keep tokens out of Git, chat and Actions.
+3. Copy the workspace ID (T), app ID (A), channel ID (C or G) and approver
+   member ID (U or W) into the matching [infrastructure settings](config/infra.env.example).
+   Set `BETA_CLANKER_SLACK_APPROVALS=true` and start `./dev serve --beta`.
+   Beta uses only `BETA_` settings. Run one receiver per app. For production
+   create a separate Slack app, remove the beta prefix from settings and mount
+   `slack_approval_bot_token` and `slack_approval_app_token` under `/run/secrets`.
+4. Look in the approval channel for eligible actions. Preview-only scopes
+   stay silent. The dashboard also supports **Send to Slack** for manual
+   previews. Test **Review plan** and **Reject** first on a test
+   system. Beta can change real infrastructure when execution is granted.
+   Large plans exceeding the modal budget trigger a notice and require dashboard review.
+   The original Slack buttons remain available until a decision or a change in the plan.
+
+**Review plan** opens a Slack modal. The impact label is a deterministic
+estimate covering driver, kernel, reboot and service restart risks. It does
+not establish that maintenance is safe. **Approve** requires confirmation.
+A decision retires matching requests in the same agent database, even
+when the dashboard and Slack created separate previews. A changed plan
+or confirmed disappearance of an update supersedes the old request.
+Approval always rechecks the exact plan and current service conditions.
+A new version requires a separate approval. Reboot requires its own decision. The original Slack
+message updates with the result. If a click or delivery is uncertain,
+check dashboard activity before starting a new request.
+
+Slack references — [Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode/),
+[posting cards](https://docs.slack.dev/reference/methods/chat.postMessage/),
+[interactive modals](https://docs.slack.dev/reference/methods/views.open/).
+
+For a connection test, leave `CLANKER_MAINTENANCE_ACTIONS` empty. Start
+`./dev serve --beta` with beta Slack approvals enabled. Look for
+`Slack approvals connected · Beta · connection only` or open Configuration
+and check Slack approval connection. This verifies Socket Mode without
+granting maintenance access. It does not test channel delivery.

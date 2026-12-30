@@ -211,6 +211,7 @@ test('configuration is read-only and grouped by service after reload', async ({ 
         model: 'test-model',
         daily: 12,
         slack: false,
+        slack_approval: 'connected',
         history_days: 30,
         turns: 8,
         calls: 16,
@@ -225,6 +226,7 @@ test('configuration is read-only and grouped by service after reload', async ({ 
   await expect(page).toHaveURL('/configuration')
   await page.reload()
   await expect(page.getByText('test-model')).toBeVisible()
+  await expect(page.locator('dl > div').filter({ hasText: 'Slack approval connection' })).toContainText('connected')
   await expect(
     page.locator('dl > div').filter({ hasText: 'Jellyfin guide refresh' }),
   ).toContainText('Enabled')
@@ -473,7 +475,7 @@ test('maintenance cards align despite differing metadata', async ({ page }) => {
 
 test('Ubuntu approval discloses dependencies and submits only the preview ID', async ({ page }) => {
   await page.route('**/api/maintenance', route => route.fulfill({ json: {
-    enabled: true, actions: ['security'], apps: [], scanned: now,
+    enabled: true, availability: { security: { state: 'ready' } }, actions: ['security'], apps: [], scanned: now,
   }}))
   const requests: unknown[] = []
   await page.route('**/api/maintenance/decision', route => {
@@ -487,16 +489,22 @@ test('Ubuntu approval discloses dependencies and submits only the preview ID', a
     } : { state: 'verifying' } })
   })
   await page.goto('/maintenance')
-  await page.getByText('Preview Ubuntu security updates').click()
+  await page.getByText('Review Ubuntu security updates').click()
+  await expect(page.getByText('Awaiting your approval')).toBeVisible()
+  await page.getByText('New installations (1)').click()
   await expect(page.getByRole('listitem').filter({ hasText: 'Required dependency outside security pockets' })).toContainText('lib')
   await page.getByText('Approve Ubuntu security updates').click()
   await expect(page.getByText(/request · verifying/)).toBeVisible()
+  const modal = page.getByRole('dialog')
+  await expect(modal.getByRole('button')).toHaveCount(1)
+  await modal.getByRole('button', { name: 'Close' }).click()
+  await expect(modal).toBeHidden()
   expect(requests).toEqual([{ op: 'preview', scope: 'security' }, { op: 'approve', id: runId }])
 })
 
 test('full preview separates new drivers and flags an existing reboot', async ({ page }) => {
   await page.route('**/api/maintenance', route => route.fulfill({ json: {
-    enabled: true, actions: ['all'], apps: [], scanned: now,
+    enabled: true, availability: { all: { state: 'ready' } }, actions: ['all'], apps: [], scanned: now,
   }}))
   await page.route('**/api/maintenance/decision', route => route.fulfill({ json: {
     id: runId, plan: { scope: 'all', reboot_required: true, packages: [
@@ -506,8 +514,12 @@ test('full preview separates new drivers and flags an existing reboot', async ({
     ] },
   }}))
   await page.goto('/maintenance')
-  await page.getByText('Preview All Ubuntu updates').click()
+  await page.getByText('Review All Ubuntu updates').click()
   await expect(page.getByText('Reboot pending')).toBeVisible()
+  await expect(page.getByText('3 package changes')).toBeVisible()
+  await expect(page.getByText('driver-580', { exact: true })).toBeHidden()
+  await page.getByText('New installations (1)').click()
+  await page.getByText('Upgrades (2)').click()
   await expect(page.locator('details').filter({ hasText: 'New installations (1)' })).toContainText('driver-580')
   await expect(page.locator('details').filter({ hasText: 'Upgrades (2)' })).toContainText('535.1 → 535.2')
   await expect(page.getByRole('button', { name: /Approve Ubuntu reboot/ })).toHaveCount(0)
@@ -515,14 +527,99 @@ test('full preview separates new drivers and flags an existing reboot', async ({
 
 test('preview-only guest shows a pending reboot without an approval', async ({ page }) => {
   await page.route('**/api/maintenance', route => route.fulfill({ json: {
-    enabled: true, actions: ['reboot'], apps: [], scanned: now,
+    enabled: true, availability: { reboot: { state: 'preview' } }, actions: ['reboot'], apps: [], scanned: now,
   }}))
   await page.route('**/api/maintenance/decision', route => route.fulfill({ json: {
     plan: { scope: 'reboot', reboot_required: true, preview_only: true },
   }}))
   await page.goto('/maintenance')
-  await page.getByText('Preview Ubuntu reboot').click()
+  await page.getByText('Review Ubuntu reboot').click()
   await expect(page.getByText(/Execution is disabled on Ubuntu/)).toBeVisible()
   await expect(page.getByText(/Reboot required/)).toBeVisible()
   await expect(page.getByRole('button', { name: /Approve Ubuntu reboot/ })).toHaveCount(0)
+})
+
+test('Slack and dashboard share a single maintenance decision', async ({ page }) => {
+  let sent = false
+  await page.route('**/api/maintenance', route => route.fulfill({ json: {
+    enabled: true, availability: { reboot: { state: 'ready' } }, actions: ['reboot'], slack_approval: 'connected', apps: [], scanned: now,
+    activity: sent ? [{ reference: runId.slice(0, 8), created: now, scope: 'reboot', state: 'rejected' }] : [],
+  }}))
+  await page.route('**/api/maintenance/decision', route => {
+    const body = route.request().postDataJSON()
+    if (body.op === 'preview') return route.fulfill({ json: {
+      id: runId, plan: { scope: 'reboot', reboot_required: true },
+    } })
+    expect(body).toEqual({ op: 'slack', id: runId })
+    sent = true
+    return route.fulfill({ json: { state: 'sent' } })
+  })
+  await page.goto('/maintenance')
+  await page.getByText('Review Ubuntu reboot').click()
+  await page.getByRole('button', { name: 'Send to Slack' }).click()
+  await expect(page.getByText('Decision recorded · rejected')).toBeVisible()
+  await expect(page.getByRole('button', { name: /Approve Ubuntu reboot/ })).toHaveCount(0)
+})
+
+test('maintenance links to eligible resources and omits unknown controls', async ({ page }) => {
+  await page.route('**/api/maintenance', route => route.fulfill({ json: {
+    enabled: true, actions: ['security', 'reboot', 'redeploy', 'jellyfin', 'future'], apps: [], scanned: now,
+    availability: {
+      security: { state: 'preview', changes: 12 }, reboot: { state: 'ready' },
+      jellyfin: { state: 'ready', installed: '12_1', available: '13_2', version: '1', target: '2' },
+      redeploy: { state: 'ready', incident: incidentId },
+    },
+  }}))
+  await page.goto('/maintenance')
+  const alerts = page.getByRole('region', { name: 'Maintenance available' })
+  await expect(alerts.getByRole('link')).toHaveCount(2)
+  await alerts.getByText('Jellyfin upgrade').click()
+  await expect(page).toHaveURL(/#app-jellyfin$/)
+  await expect(page.locator('#app-jellyfin button')).toHaveText('Review Jellyfin upgrade')
+  await alerts.getByText('Ubuntu reboot required').click()
+  await expect(page).toHaveURL(/#vm-ubuntu$/)
+  await expect(page.locator('#vm-ubuntu')).toContainText('12 package changes')
+  await expect(page.getByRole('button', { name: /redeploy|future|^Preview$/i })).toHaveCount(0)
+  await page.route('**/api/maintenance/decision', route => route.fulfill({ json: {
+    id: runId, plan: { scope: 'redeploy', incident: incidentId, installed: '12_1' },
+  }}))
+  await page.goto(incidentPath)
+  const preview = page.waitForRequest('**/api/maintenance/decision')
+  await page.getByRole('button', { name: 'Review Jellyfin redeploy' }).click()
+  expect((await preview).postDataJSON()).toEqual({ op: 'preview', scope: 'redeploy', incident: incidentId })
+  await expect(page.getByText(/Check DVR/)).toBeVisible()
+})
+
+test('Jellyfin review leaves the grid in place and dismisses without a decision', async ({ page }) => {
+  const app = { state: 'RUNNING', version: '1.3.27', human_version: '12.4_1.3.27',
+    latest_version: '1.3.29', upgrade_human_version: '12.4_1.3.29', upgrade_available: true }
+  await page.route('**/api/maintenance', route => route.fulfill({ json: {
+    enabled: true, scanned: now, actions: ['jellyfin'], availability: { jellyfin: { state: 'ready' } },
+    slack_approval: 'connected', apps: ['grafana', 'jellyfin', 'radarr'].map(name => ({ ...app, name })),
+  }}))
+  const calls: string[] = []
+  await page.route('**/api/maintenance/decision', route => {
+    calls.push(route.request().postDataJSON().op)
+    return route.fulfill({ json: { id: runId, expires: now, plan: {
+      scope: 'jellyfin', installed: app.human_version, available: app.upgrade_human_version,
+      current: app.version, target: app.latest_version,
+    } } })
+  })
+  await page.goto('/maintenance')
+  const trigger = page.getByRole('button', { name: 'Review Jellyfin upgrade' })
+  await trigger.scrollIntoViewIfNeeded()
+  const grid = page.locator('.maintenance-grid')
+  const before = await grid.boundingBox()
+  await trigger.click()
+  const modal = page.getByRole('dialog', { name: 'Jellyfin upgrade' })
+  await expect(modal.getByText('12.4 (unchanged)')).toBeVisible()
+  await expect(modal.getByText('1.3.27 → 1.3.29')).toBeVisible()
+  await expect(modal.getByText('No active or paused streams')).toBeVisible()
+  expect(await grid.boundingBox()).toEqual(before)
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+  await trigger.click()
+  await modal.getByRole('button', { name: 'Close' }).click()
+  await expect(modal).toBeHidden()
+  expect(calls).toEqual(['preview', 'preview'])
 })

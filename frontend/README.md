@@ -112,10 +112,26 @@ Assessment details and release notes expand on demand. The summary counts
 confirmed application version changes, catalog-only changes and image updates.
 Image updates can overlap with app upgrades. Unknown versions remain in the total.
 
-Optional operator controls appear above the inventory. The dashboard
+Maintenance available links to eligible resource cards. Virtual machines
+shows the configured Ubuntu guest with separate security, full update and
+reboot plans. Package counts can overlap across plans. Applications shows
+TrueNAS inventory and an upgrade control for eligible Jellyfin updates.
+Jellyfin redeployment appears only on the matching open incident. The dashboard
 requests a fresh preview at `/api/maintenance/decision`, shows pending reboots and groups
 new installations separately from upgrades, including dependencies outside security pockets, and
 returns only the ID and decision. Reboot has an independent preview.
 Activity refreshes with the cached inventory endpoint every ten seconds.
 
 Guest preview-only mode displays the planned changes without approval controls.
+
+When the optional Slack approval app is connected, **Send to Slack** shares
+only the active preview ID with the backend. The backend renders the stored
+plan in Slack. The first decision supersedes matching previews in the same agent database across both interfaces. Slack buttons remain valid after the dashboard preview expires.
+The next activity refresh replaces stale controls with the decision status.
+Configuration reports Slack approval connection status independently of notification delivery and maintenance grants.
+
+Resource and incident reviews open in a modal outside the card grid.
+Escape and Close dismiss the preview without recording a decision. Jellyfin
+upgrades separate application and catalog versions. Ubuntu previews group
+new installations and upgrades with expandable dependency details.
+Recent maintenance appears above the resource sections.

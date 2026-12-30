@@ -1,5 +1,6 @@
-import { MaintenanceActions, type Controls } from './MaintenanceActions'
-import { ArrowRight } from 'lucide-react'
+import { MaintenanceActions } from './MaintenanceActions'
+import { labels, type Scope, type Controls } from '../maintenance'
+import { ArrowRight, Bell, Server } from 'lucide-react'
 import { local } from '../display'
 import { useRecord } from '../useSnapshot'
 import { Badge, Stats } from './Common'
@@ -49,12 +50,12 @@ function versions(app: AppUpdate) {
   return { current, target, unchanged: Boolean(current && current === target) }
 }
 
-function UpdateCard({ app }: { app: AppUpdate }) {
+function UpdateCard({ app, controls }: { app: AppUpdate; controls: Controls }) {
   const { current, target, unchanged } = versions(app)
   const catalogTarget = app.upgrade_available && app.latest_version !== app.version && app.latest_version
   const showStatus = app.release_status && !(unchanged && (app.release_status.startsWith('Catalog change') || app.release_status === 'No verified upstream mapping'))
   return (
-    <article className="panel inset">
+    <article id={`app-${app.name}`} tabIndex={-1} className="panel inset resource-card">
       <div className="section-title">
         <h2>{app.name}</h2>
         <Badge state={app.state.toLowerCase()} />
@@ -150,16 +151,99 @@ function UpdateCard({ app }: { app: AppUpdate }) {
       ) : (
         !app.release && !app.release_status && <small>Release notes unavailable</small>
       )}
+      {app.name === 'jellyfin' && controls.actions?.includes('jellyfin') ? <>
+        <MaintenanceActions {...controls} actions={controls.availability?.jellyfin?.state === 'ready' ? ['jellyfin'] : []} />
+        {controls.availability?.jellyfin?.state !== 'ready' && <small>{statusText(controls.availability?.jellyfin?.state)}</small>}
+      </> : <small className="block pt-3">Monitoring only</small>}
     </article>
   )
+}
+
+const guestScopes: Scope[] = ['security', 'all', 'reboot']
+
+function statusText(state?: string) {
+  switch (state) {
+    case 'blocked': return 'Currently ineligible'
+    case 'busy': return 'Maintenance in progress'
+    case 'unknown': return 'Check unavailable'
+    case 'clear': return 'Up to date'
+    case 'preview': return 'Preview only'
+    case 'ready': return 'Ready for review'
+    default: return 'Checking…'
+  }
+}
+
+function MaintenanceSummary({ controls }: { controls: Controls }) {
+  const { actions, availability, activity } = controls
+  const ready = (['jellyfin', ...guestScopes] as Scope[]).filter(scope =>
+    actions?.includes(scope) && availability?.[scope]?.state === 'ready')
+  return <>
+    {ready.length > 0 && <section className="panel maintenance-notice my-5" aria-label="Maintenance available">
+      <div className="notice-icon"><Bell size={19} aria-hidden /></div>
+      <div className="min-w-0">
+        <h2 className="kicker">Maintenance available</h2>
+        <div className="divide-y divide-border">
+          {ready.map(scope => <a key={scope} className="flex items-center justify-between gap-3 py-3"
+            href={scope === 'jellyfin' ? '#app-jellyfin' : '#vm-ubuntu'}>
+            <span className="text-foreground">{scope === 'reboot' ? 'Ubuntu reboot required' : labels[scope]}</span>
+            <span className="inline-flex items-center gap-1 text-sm">Review <ArrowRight size={15} aria-hidden /></span>
+          </a>)}
+        </div>
+      </div>
+    </section>}
+    {!!activity?.length && <details className="my-4 text-sm text-muted-foreground">
+      <summary>Recent maintenance ({activity.length})</summary>
+      {activity.map(item => <p className="mt-2" key={item.reference}>
+        {local(item.created)} · {item.reference} · {labels[item.scope] ?? item.scope} · {item.state}
+      </p>)}
+    </details>}
+  </>
+}
+
+function VirtualMachines({ controls }: { controls: Controls }) {
+  const scopes = guestScopes.filter(scope => controls.actions?.includes(scope))
+  if (!scopes.length) return null
+  const availability = controls.availability
+  const reviewable = scopes.filter(scope => ['ready', 'preview'].includes(availability?.[scope]?.state ?? ''))
+  return <section className="mt-8">
+    <h2 className="mb-4">Virtual machines</h2>
+    <article id="vm-ubuntu" tabIndex={-1} className="panel inset resource-card">
+      <h3 className="flex items-center gap-2 text-lg font-semibold"><Server size={19} aria-hidden /> Ubuntu</h3>
+      <dl className="mt-3 divide-y divide-border">
+        {scopes.map(scope => {
+          const entry = availability?.[scope]
+          const changes = entry?.changes
+          return <div key={scope} className="flex flex-wrap justify-between gap-2 py-3">
+            <dt>{scope === 'security' ? 'Security updates' : scope === 'all' ? 'All updates' : 'Reboot'}</dt>
+            <dd className="text-sm text-muted-foreground">
+              {changes ? changes + ' package changes · ' : ''}
+              {scope === 'reboot' && entry?.state === 'clear' ? 'Not required' : statusText(entry?.state)}
+            </dd>
+          </div>
+        })}
+      </dl>
+      <MaintenanceActions {...controls} actions={reviewable} />
+    </article>
+  </section>
 }
 
 export function MaintenancePage() {
   const { data, error } = useRecord<Inventory>('/api/maintenance')
   if (error) return <p role="alert">Maintenance unavailable. Retrying every 10 seconds.</p>
   if (!data) return <p role="status">Loading maintenance…</p>
-  if (!data.enabled) return <><MaintenanceActions {...data} /><p>Configure TrueNAS to discover application updates.</p></>
-  const apps = data.apps
+  const apps = [...(data.apps ?? [])]
+  const live = data.availability?.jellyfin
+  if (live?.state === 'ready' && live.target && live.version && live.installed && live.available) {
+    const index = apps.findIndex(app => app.name === 'jellyfin')
+    const existing = apps[index]
+    if (!existing || existing.latest_version !== live.target || existing.version !== live.version) {
+      apps.splice(index < 0 ? 0 : index, existing ? 1 : 0, {
+        name: 'jellyfin', state: 'RUNNING', version: live.version, latest_version: live.target,
+        human_version: live.installed, upgrade_human_version: live.available,
+        upgrade_available: true, image_updates_available: null,
+      })
+    }
+  }
   const upgrades = apps.filter((app) => {
     const { current, target } = versions(app)
     return current && target && current !== target
@@ -168,8 +252,11 @@ export function MaintenancePage() {
   const warning = data.failed || data.stale
   return (
     <>
-      <h1>Application updates</h1>
-      <MaintenanceActions {...data} />
+      <h1>Maintenance</h1>
+      <MaintenanceSummary controls={data} />
+      <VirtualMachines controls={data} />
+      {data.enabled && <>
+      <h2 className="mt-8 mb-2">Applications</h2>
       <p>TrueNAS · Read-only inventory · Scans every 6 hours</p>
       {warning && (
         <p role="alert">
@@ -178,9 +265,9 @@ export function MaintenancePage() {
         </p>
       )}
       {!data.scanned && !warning && <p role="status">Waiting for the first scan…</p>}
-      {data.scanned && (
+      {(data.scanned || apps.length > 0) && (
         <>
-          <p>Last successful scan · {local(data.scanned)}</p>
+          {data.scanned && <p>Last successful scan · {local(data.scanned)}</p>}
           <Stats items={[
             ['Apps with updates', apps.length],
             ['App upgrades', upgrades.length],
@@ -189,10 +276,12 @@ export function MaintenancePage() {
           ]} />
           {!apps.length && !warning && <p>No application updates available.</p>}
           <div className="split maintenance-grid">
-            {apps.map((app) => <UpdateCard key={app.name} app={app} />)}
+            {apps.map((app) => <UpdateCard key={app.name} app={app} controls={data} />)}
           </div>
         </>
       )}
+      </>}
+      {!data.enabled && <p>Configure TrueNAS to discover application updates.</p>}
     </>
   )
 }

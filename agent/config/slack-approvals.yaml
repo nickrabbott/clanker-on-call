@@ -1,0 +1,15 @@
+display_information:
+  name: Clanker Approvals Beta
+  description: Review and decide maintenance requests from Clanker on Call.
+features:
+  bot_user:
+    display_name: Clanker Approvals Beta
+    always_online: false
+oauth_config:
+  scopes:
+    bot:
+      - chat:write
+settings:
+  interactivity:
+    is_enabled: true
+  socket_mode_enabled: true

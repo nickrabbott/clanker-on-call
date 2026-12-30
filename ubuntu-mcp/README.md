@@ -113,7 +113,8 @@ does not edit firewall rules.
 
 After public CI passes, copy the full reviewed commit SHA from main. In the
 private repo select **Actions → Deploy Ubuntu maintenance MCP → Run workflow**
-and supply that SHA. The root-owned wrapper fetches the current main tip
+and supply that SHA. The workflow ignores surrounding whitespace and rejects
+short or malformed SHAs. The root-owned wrapper fetches the current main tip
 independently, rejects mismatches and extracts only the deployment files.
 The runner cannot supply an installer path or repository URL. Public main
 is a root-code trust boundary. Protect it accordingly. To roll back, review

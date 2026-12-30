@@ -55,6 +55,12 @@ def dashboard(runtime, *, local=False):
     async def home(request):
         return HTMLResponse(page, headers=headers)
 
+    def slack_status():
+        gate = getattr(runtime, "slack_gate", None)
+        if not gate:
+            return "disabled"
+        return "connected" if gate.online else "offline"
+
     def configuration(request):
         # Explicit public fields only. Never serialize clients, the environment or tool arguments.
         try:
@@ -66,6 +72,7 @@ def dashboard(runtime, *, local=False):
             "provider": runtime.provider,
             "model": model or None,
             "slack": slack,
+            "slack_approval": slack_status(),
             "daily": runtime.daily,
             "history_days": runtime.history.days,
             "turns": runtime.limits.max_turns,
@@ -158,8 +165,12 @@ def dashboard(runtime, *, local=False):
         service = getattr(runtime, "maintenance", None)
         data = service.snapshot() if service else {"enabled": False}
         actions = getattr(runtime, "approvals", None)
-        if actions and access.available(request):
-            data = {**data, "actions": sorted(actions.scopes), "activity": actions.activity()}
+        if access.available(request):
+            if actions:
+                data = {**data, "actions": sorted(actions.scopes), "activity": actions.activity(),
+                        "availability": actions.availability.copy()}
+            if getattr(runtime, "slack_gate", None):
+                data = {**data, "actions": data.get("actions", []), "slack_approval": slack_status()}
         return JSONResponse(data, headers=headers)
 
     async def decision(request):
@@ -176,6 +187,14 @@ def dashboard(runtime, *, local=False):
             data = json.loads(body)
             if data.keys() == {"op", "scope"} and data["op"] == "preview":
                 result = await actions.preview(actor, data["scope"])
+            elif (data.keys() == {"op", "scope", "incident"} and data["op"] == "preview"
+                  and data["scope"] == "redeploy"):
+                result = await actions.preview(actor, "redeploy", data["incident"])
+            elif data.keys() == {"op", "id"} and data["op"] == "slack":
+                if not runtime.slack_gate:
+                    raise ValueError
+                await runtime.slack_gate.send(actor, str(UUID(data["id"])))
+                result = {"state": "sent"}
             elif data.keys() == {"op", "id"} and data["op"] in ("approve", "reject"):
                 state = await actions.decide(actor, str(UUID(data["id"])), data["op"] == "approve")
                 result = {"state": state}

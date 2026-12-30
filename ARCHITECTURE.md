@@ -420,3 +420,40 @@ current public main tip and installs the listener from that commit.
 Trusted changes to main can execute as root during deployment. The guest
 starts with an empty execution allowlist. Preview-only plans receive no
 approval ID and the listener independently refuses submissions.
+
+### Maintenance discovery
+
+One background watcher checks the granted scopes with or without Slack.
+Resource and incident review buttons open a native dialog outside the card
+grid. Dismissing the dialog leaves approval state unchanged.
+The dashboard reads an in-memory summary of eligibility, package counts
+and target versions. Polling the dashboard never issues decision IDs.
+Verification completion triggers a rescan. Dashboard redeploy previews
+must name the current failing incident.
+
+### Slack maintenance decisions
+
+The supervised `redeploy` scope disables autonomous Jellyfin redeployment
+in the same runtime. An open availability incident wakes the Slack watcher.
+The plan binds the incident ID and installed version. Approval requires the
+same failing incident, confirmed direct API failure and idle playback.
+Verification checks the TrueNAS redeploy job, unchanged running version,
+API recovery and authenticated playback access. Monitoring owns incident closure.
+
+A separate opt-in Slack app accepts only maintenance button events over
+outbound Socket Mode. Incoming webhook alerts remain one-way. An authenticated
+dashboard action can also share a specific preview. A background task checks
+granted scopes at initial connection and every 15 minutes using the same
+read-only preflight as the dashboard. SQLite records the plan fingerprint
+per destination and scope to suppress duplicate notices across restarts.
+Delivered Slack previews survive cleanup and restarts without a time limit.
+Dashboard decisions retain their five-minute deadline. SQLite binds each preview ID to the
+environment, infrastructure binding, workspace, app, channel, message timestamp
+and authorized member. Only the server retrieves the original plan.
+Socket acknowledgements precede execution. Dashboard and Slack compete for
+the same single-use transaction and fresh preflight. The decision transaction
+supersedes independent previews with the same binding, scope and decoded plan. Slack decisions
+record the member ID separately from the requesting dashboard actor.
+The verifier updates SQLite independently of Slack delivery. Message refresh
+reads persisted outcomes, including superseded plans, without reissuing writes.
+Socket Mode can connect without maintenance grants. In this mode the agent acknowledges envelopes but dispatches no decisions.

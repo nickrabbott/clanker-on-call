@@ -24,5 +24,10 @@ jobs:
           REVISION: ${{ inputs.revision }}
         run: |
           set -euo pipefail
-          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          if [[ "$REVISION" =~ ^[[:space:]]*([0-9a-f]{40})[[:space:]]*$ ]]; then
+            REVISION="${BASH_REMATCH[1]}"
+          else
+            echo "::error::Expected the full 40-character lowercase commit SHA from clanker-on-call main."
+            exit 1
+          fi
           printf '%s\n' "$REVISION" | sudo -n /usr/local/sbin/deploy-clanker-maintenance
