@@ -101,12 +101,17 @@ class TrueNasClient:
         result["missing"] = sorted(wanted - {guest["name"] for guest in result["vms"]})
         return result
 
+    def upgrade_jellyfin(self, version: str, ready: Callable[[], bool]) -> dict:
+        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", version):
+            raise ValueError("Invalid catalog version")
+        return self._request("app/upgrade", ready=ready, version=version)
+
     def start_vm(self, vm_id: int, ready: Callable[[], bool]) -> dict:
         if type(vm_id) is not int or vm_id <= 0:
             raise ValueError("Invalid VM ID")
         return self._request("vm/start", vm_id=vm_id, ready=ready)
 
-    def _request(self, path: str, *, ready=None, app=None, job_id=None, names=None, vm_id=None) -> dict:
+    def _request(self, path: str, *, ready=None, app=None, job_id=None, names=None, vm_id=None, version=None) -> dict:
         try:
             with closing(_PinnedConnection(self.host, self.port, self.pin)) as conn:
                 headers = {"Authorization": f"Bearer {self._key}"}
@@ -116,6 +121,13 @@ class TrueNasClient:
                         return {"error": "Playback check expired", "outcome": "not started"}
                     headers["Content-Type"] = "application/json"
                     conn.request("POST", "/api/v2.0/app/redeploy", body=b'"jellyfin"', headers=headers)
+                elif path == "app/upgrade":
+                    conn.connect()
+                    if not ready():
+                        return {"error": "Approval expired", "outcome": "not started"}
+                    headers["Content-Type"] = "application/json"
+                    body = json.dumps({"app_name": "jellyfin", "options": {"app_version": version}}).encode()
+                    conn.request("POST", "/api/v2.0/app/upgrade", body=body, headers=headers)
                 elif path == "vm/start":
                     conn.connect()
                     if not ready():
@@ -131,7 +143,7 @@ class TrueNasClient:
                 else:
                     conn.request("GET", "/api/v2.0/" + path, headers=headers)
                 with conn.getresponse() as response:
-                    if response.status != 200 and not (path in ("app/redeploy", "vm/start") and response.status == 202):
+                    if response.status != 200 and not (path in ("app/redeploy", "vm/start", "app/upgrade") and response.status == 202):
                         return {"error": f"TrueNAS HTTP {response.status}", "status_code": response.status}
                     limit = 2 * 1024 * 1024
                     body = response.read(limit + 1)
@@ -140,7 +152,7 @@ class TrueNasClient:
             if path == "vm/start" and body.strip() in (b"", b"null", b"true"):
                 return {"outcome": "accepted", "verification": "pending"}
             data = json.loads(body)
-            if path in ("app/redeploy"):
+            if path in ("app/redeploy", "app/upgrade"):
                 if type(data) is not int or data <= 0:
                     raise ValueError
                 return {"outcome": "accepted", "job_id": data, "verification": "pending"}

@@ -271,3 +271,14 @@ def test_start_vm_pinned_request(peer):
     assert client.start_vm(7, lambda: True)["outcome"] == "accepted"
     assert b"POST /api/v2.0/vm/id/7/start " in peer.sendall.call_args_list[0].args[0]
     assert peer.sendall.call_args.args[0] == b"{}"
+
+
+def test_upgrade_pins_catalog_and_target(peer):
+    nas = load_truenas()
+    assert nas.upgrade_jellyfin("1.2.3", lambda: False)["outcome"] == "not started"
+    peer.sendall.assert_not_called()
+    reply(peer, 99, 202)
+    assert nas.upgrade_jellyfin("1.2.3", lambda: True)["job_id"] == 99
+    request = b"".join(call.args[0] for call in peer.sendall.call_args_list)
+    assert request.startswith(b"POST /api/v2.0/app/upgrade HTTP/")
+    assert json.loads(request.split(b"\r\n\r\n")[1]) == {"app_name": "jellyfin", "options": {"app_version": "1.2.3"}}

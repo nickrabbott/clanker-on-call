@@ -1,3 +1,4 @@
+import { MaintenanceActions, type Controls } from './MaintenanceActions'
 import { ArrowRight } from 'lucide-react'
 import { local } from '../display'
 import { useRecord } from '../useSnapshot'
@@ -29,7 +30,7 @@ interface AppUpdate {
   changelog_truncated?: boolean
 }
 
-interface Inventory {
+interface Inventory extends Controls {
   enabled: boolean
   scanned: number | null
   stale: boolean
@@ -157,7 +158,7 @@ export function MaintenancePage() {
   const { data, error } = useRecord<Inventory>('/api/maintenance')
   if (error) return <p role="alert">Maintenance unavailable. Retrying every 10 seconds.</p>
   if (!data) return <p role="status">Loading maintenance…</p>
-  if (!data.enabled) return <p>Configure TrueNAS to discover application updates.</p>
+  if (!data.enabled) return <><MaintenanceActions {...data} /><p>Configure TrueNAS to discover application updates.</p></>
   const apps = data.apps
   const upgrades = apps.filter((app) => {
     const { current, target } = versions(app)
@@ -168,6 +169,7 @@ export function MaintenancePage() {
   return (
     <>
       <h1>Application updates</h1>
+      <MaintenanceActions {...data} />
       <p>TrueNAS · Read-only inventory · Scans every 6 hours</p>
       {warning && (
         <p role="alert">

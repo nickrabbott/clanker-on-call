@@ -470,3 +470,59 @@ test('maintenance cards align despite differing metadata', async ({ page }) => {
   expect(cards[2].top - cards[0].bottom).toBe(16)
   expect(cards[3].top).toBe(cards[2].top)
 })
+
+test('Ubuntu approval discloses dependencies and submits only the preview ID', async ({ page }) => {
+  await page.route('**/api/maintenance', route => route.fulfill({ json: {
+    enabled: true, actions: ['security'], apps: [], scanned: now,
+  }}))
+  const requests: unknown[] = []
+  await page.route('**/api/maintenance/decision', route => {
+    const data = route.request().postDataJSON()
+    requests.push(data)
+    return route.fulfill({ json: data.op === 'preview' ? {
+      id: runId, plan: { scope: 'security', packages: [
+        { name: 'patch', current: '1', target: '2', security: true },
+        { name: 'lib', current: null, target: '3', security: false },
+      ] },
+    } : { state: 'verifying' } })
+  })
+  await page.goto('/maintenance')
+  await page.getByText('Preview Ubuntu security updates').click()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Required dependency outside security pockets' })).toContainText('lib')
+  await page.getByText('Approve Ubuntu security updates').click()
+  await expect(page.getByText(/request · verifying/)).toBeVisible()
+  expect(requests).toEqual([{ op: 'preview', scope: 'security' }, { op: 'approve', id: runId }])
+})
+
+test('full preview separates new drivers and flags an existing reboot', async ({ page }) => {
+  await page.route('**/api/maintenance', route => route.fulfill({ json: {
+    enabled: true, actions: ['all'], apps: [], scanned: now,
+  }}))
+  await page.route('**/api/maintenance/decision', route => route.fulfill({ json: {
+    id: runId, plan: { scope: 'all', reboot_required: true, packages: [
+      { name: 'driver-535', current: '535.1', target: '535.2', security: true },
+      { name: 'driver-580', current: null, target: '580.1', security: false },
+      { name: 'other', current: '1', target: '2', security: false },
+    ] },
+  }}))
+  await page.goto('/maintenance')
+  await page.getByText('Preview All Ubuntu updates').click()
+  await expect(page.getByText('Reboot pending')).toBeVisible()
+  await expect(page.locator('details').filter({ hasText: 'New installations (1)' })).toContainText('driver-580')
+  await expect(page.locator('details').filter({ hasText: 'Upgrades (2)' })).toContainText('535.1 → 535.2')
+  await expect(page.getByRole('button', { name: /Approve Ubuntu reboot/ })).toHaveCount(0)
+})
+
+test('preview-only guest shows a pending reboot without an approval', async ({ page }) => {
+  await page.route('**/api/maintenance', route => route.fulfill({ json: {
+    enabled: true, actions: ['reboot'], apps: [], scanned: now,
+  }}))
+  await page.route('**/api/maintenance/decision', route => route.fulfill({ json: {
+    plan: { scope: 'reboot', reboot_required: true, preview_only: true },
+  }}))
+  await page.goto('/maintenance')
+  await page.getByText('Preview Ubuntu reboot').click()
+  await expect(page.getByText(/Execution is disabled on Ubuntu/)).toBeVisible()
+  await expect(page.getByText(/Reboot required/)).toBeVisible()
+  await expect(page.getByRole('button', { name: /Approve Ubuntu reboot/ })).toHaveCount(0)
+})

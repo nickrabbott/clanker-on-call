@@ -392,3 +392,31 @@ overrides. Validated owner/repository pairs and numeric tags keep the
 GitHub request origin fixed. Lookup failures expose attempted public tag
 links. Assessment failures preserve the retrieved notes. Diagnostic fields
 exclude raw exceptions, model output and HTTP response bodies.
+
+### Operator decisions
+
+The dashboard gates maintenance POSTs with the same origin and identity
+checks as manual launches. SQLite binds a five-minute preview to the
+operator, endpoints and exact plan. An immediate transaction consumes the
+decision once and serializes maintenance submissions. Fresh preflight
+must reproduce the preview. Only the fixed Jellyfin catalog target has
+an app executor. Ubuntu security, full upgrade and reboot are independent
+grants on a separate authenticated HTTPS MCP service. Both package scopes resolve dependencies. Security limits the initial
+candidates to security pockets. All includes eligible third-party upgrades. All changes participate in the digest, including
+packages from other pockets. The guest recomputes it before applying.
+
+A 15-second verifier resumes accepted jobs from SQLite. It checks the
+TrueNAS job, catalog version and Jellyfin API or the guest result, export
+readiness and boot change for reboots. After 15 minutes unresolved work
+becomes unconfirmed. Interrupted writes never replay. These operations are
+unavailable to investigation tools and release assessments.
+
+### Ubuntu deployment boundary
+
+The public workflow uses GitHub-hosted CI. A separate private repository
+holds the manual Ubuntu deployment workflow. The dedicated runner can
+invoke one root-owned command that checks a supplied revision against the
+current public main tip and installs the listener from that commit.
+Trusted changes to main can execute as root during deployment. The guest
+starts with an empty execution allowlist. Preview-only plans receive no
+approval ID and the listener independently refuses submissions.

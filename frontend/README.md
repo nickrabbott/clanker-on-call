@@ -92,3 +92,30 @@ From this directory, run `npm run build` and then `node screenshots.mjs`
 with Chrome installed. The script previews the compiled app on loopback
 port 5197, intercepts API requests with illustrative data and writes four
 PNGs to `docs/screenshots/`. It does not need a running agent.
+
+The Maintenance page polls the cached TrueNAS inventory at
+`/api/maintenance`. The scan timestamp is independent of dashboard refresh.
+Release notes render as plain text. Incident details show historical context
+when available and explain the sample requirement otherwise.
+
+Optional upstream assessments identify the exact GitHub release, quote
+supporting text and show independent urgency and deployment risk ratings. Cards separate
+application versions from the smaller catalog version row and flag pre-releases and partial notes. The browser renders
+release text without interpreting HTML or Markdown. Only the backend
+contacts GitHub and the model provider.
+
+A failed upstream lookup shows links to the exact release tags attempted.
+An assessment failure keeps the original release link and notes visible.
+
+Maintenance uses equal-height desktop cards with a 16px gap while collapsed.
+Assessment details and release notes expand on demand. The summary counts
+confirmed application version changes, catalog-only changes and image updates.
+Image updates can overlap with app upgrades. Unknown versions remain in the total.
+
+Optional operator controls appear above the inventory. The dashboard
+requests a fresh preview at `/api/maintenance/decision`, shows pending reboots and groups
+new installations separately from upgrades, including dependencies outside security pockets, and
+returns only the ID and decision. Reboot has an independent preview.
+Activity refreshes with the cached inventory endpoint every ten seconds.
+
+Guest preview-only mode displays the planned changes without approval controls.

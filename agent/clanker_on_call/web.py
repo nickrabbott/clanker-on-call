@@ -1,6 +1,7 @@
 """Private dashboard with explicitly authorized manual actions."""
 
 import asyncio
+import json
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -155,7 +156,34 @@ def dashboard(runtime, *, local=False):
 
     def maintenance(request):
         service = getattr(runtime, "maintenance", None)
-        return JSONResponse(service.snapshot() if service else {"enabled": False}, headers=headers)
+        data = service.snapshot() if service else {"enabled": False}
+        actions = getattr(runtime, "approvals", None)
+        if actions and access.available(request):
+            data = {**data, "actions": sorted(actions.scopes), "activity": actions.activity()}
+        return JSONResponse(data, headers=headers)
+
+    async def decision(request):
+        actions = getattr(runtime, "approvals", None)
+        actor = await access.identity(request)
+        if not actions or not actor or request.headers.get("content-type") != "application/json":
+            return JSONResponse({}, status_code=403, headers=headers)
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > 512:
+                return JSONResponse({}, status_code=413, headers=headers)
+            body.extend(chunk)
+        try:
+            data = json.loads(body)
+            if data.keys() == {"op", "scope"} and data["op"] == "preview":
+                result = await actions.preview(actor, data["scope"])
+            elif data.keys() == {"op", "id"} and data["op"] in ("approve", "reject"):
+                state = await actions.decide(actor, str(UUID(data["id"])), data["op"] == "approve")
+                result = {"state": state}
+            else:
+                raise ValueError
+        except Exception:
+            return JSONResponse({}, status_code=409, headers=headers)
+        return JSONResponse(result, headers=headers)
 
     def health(request):
         return PlainTextResponse("OK", headers=headers)
@@ -164,6 +192,7 @@ def dashboard(runtime, *, local=False):
         Route("/", home),
         Route("/api/status", status),
         Route("/api/maintenance", maintenance),
+        Route("/api/maintenance/decision", decision, methods=["POST"]),
         Route("/api/configuration", configuration),
         Route("/incidents/{identifier:uuid}", incident),
         Route("/api/incidents/{identifier:uuid}", incident),

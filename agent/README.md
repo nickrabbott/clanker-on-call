@@ -772,3 +772,39 @@ Deferred assessments distinguish the rolling daily limit from a 24-hour
 retry cooldown for an unsuccessful review. Eligibility is the earliest
 possible time. A subsequent scan must still find the update and have
 capacity. Raising the daily limit does not clear a retry cooldown.
+
+### Operator-approved maintenance
+
+Leave `CLANKER_MAINTENANCE_ACTIONS` empty to disable execution. Select a
+comma-separated subset of the following operations to show previews in
+Maintenance. Every execution needs a fresh approval. Beta mode also targets
+the configured hosts. Notification settings do not restrict maintenance.
+
+| Grant | Scope | Verification |
+|---|---|---|
+| `jellyfin` | Running Jellyfin catalog app on the direct TrueNAS host, exact catalog target | Successful upgrade job, running target version, healthy API and authenticated session read |
+| `security` | Trusted Ubuntu security candidates plus required dependencies disclosed in the preview | Installed package versions and export readiness |
+| `all` | All eligible upgrades from trusted repositories, including third-party packages and new dependencies | Same package and export checks |
+| `reboot` | Separate Ubuntu reboot when the guest reports a pending reboot | Changed boot ID and export readiness |
+
+Use the local loopback dashboard or configure Cloudflare Access as for
+manual investigations. Restrict the Access application to trusted operators.
+Any admitted identity can approve enabled actions. Check DVR recordings
+manually before a Jellyfin upgrade. Active and paused playback block it.
+Other catalog apps and standalone image pulls remain read-only.
+
+Ubuntu operations require the [separate guest listener](../ubuntu-mcp/README.md#optional-maintenance-listener).
+Set `UBUNTU_MAINTENANCE_URL` to its HTTPS /mcp endpoint on the same hostname
+as `VM_MCP_URL`. Set `UBUNTU_MAINTENANCE_TOKEN_FILE` to the separate credential
+(Compose uses `/run/secrets/ubuntu_maintenance_token`). For a private CA,
+set `UBUNTU_MAINTENANCE_CA_PATH` to its PEM file inside the agent container.
+An empty guest allowlist permits previews without issuing an approval ID.
+The export timer must be active, the share mounted and the last export
+successful and idle. Updates can restart services. Monitoring continues
+during maintenance and may generate incidents.
+
+Previews expire after five minutes. Review the exact changes before approval.
+A blocked decision requires a new preview. Check the host directly after
+a failed or unconfirmed operation before attempting further changes. The
+inventory follows its normal six-hour scan interval. Activity tracks
+verification separately. There is no automatic rollback or retry.

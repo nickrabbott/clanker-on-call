@@ -31,20 +31,23 @@ class DashboardAccess:
         return bool(self.keys and request.headers.get("cf-access-jwt-assertion"))
 
     async def permits(self, request):
+        return bool(await self.identity(request))
+
+    async def identity(self, request):
         if not self.available(request):
-            return False
+            return None
         expected = f"{request.url.scheme}://{request.url.netloc}" if self.local else self.origin
         if request.headers.get("origin") != expected:
-            return False
+            return None
         if self.local:
-            return True
+            return "loopback"
         token = request.headers["cf-access-jwt-assertion"]
         try:
             if jwt.get_unverified_header(token).get("alg") != "RS256":
-                return False
+                return None
             key = await asyncio.to_thread(self.keys.get_signing_key_from_jwt, token)
-            jwt.decode(token, key.key, algorithms=["RS256"], audience=self.audience,
+            claims = jwt.decode(token, key.key, algorithms=["RS256"], audience=self.audience,
                        issuer=self.issuer, options={"require": ["exp", "sub"]})
         except (jwt.PyJWTError, OSError, ValueError, TypeError):
-            return False
-        return True
+            return None
+        return claims["sub"]

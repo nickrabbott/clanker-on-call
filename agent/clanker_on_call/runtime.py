@@ -19,6 +19,7 @@ from clanker_on_call.config import (
 )
 from clanker_on_call.history import History
 from clanker_on_call.maintenance import Maintenance
+from clanker_on_call import approvals
 from clanker_on_call.releases import ReleaseReview, assess
 from clanker_on_call.incidents.models import Incident, IncidentState
 from clanker_on_call.incidents.recurrence import with_history
@@ -45,6 +46,7 @@ def positive(key, default):
 
 class Runtime:
     maintenance = None
+    approvals = None
     allow_refresh = False
     allow_redeploy = False
     vm_starts = frozenset()
@@ -82,6 +84,7 @@ class Runtime:
                     raise SettingError("Cannot read release repository registry. Check the TOML file and mappings.") from None
             self.maintenance = Maintenance(self.history, load_truenas(), reviews)
             self.service_secrets += (get_setting("TRUENAS_API_KEY"),)
+        self.approvals = approvals.configured(self.history)
         self.tools = investigation_tools()
         self.provider = model_provider()
         if self.auto:
@@ -321,6 +324,7 @@ class Runtime:
         async with asyncio.TaskGroup() as tasks:
             if provider:
                 tasks.create_task(deliver())
+            verifier = tasks.create_task(self.approvals.run()) if self.approvals else None
             worker = None
             if self.maintenance:
                 beta = self.webhook_setting == "BETA_SLACK_WEBHOOK_URL"
@@ -331,5 +335,7 @@ class Runtime:
             try:
                 await scheduler.run(record)
             finally:
+                if verifier:
+                    verifier.cancel()
                 if worker:
                     worker.cancel()
