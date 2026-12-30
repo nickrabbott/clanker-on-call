@@ -18,6 +18,13 @@ const incident = {
   last_status: 'failing',
   streak: 2,
   can_launch: true,
+  recurrence: {
+    daily_streak: 3,
+    prior: [1, 2].map((days) => ({
+      id: 'prior-' + days, detected: new Date((now - days * 86400) * 1000).toISOString(),
+      minutes: 20, action: null, outcome: null,
+    })),
+  },
   events: [{ at: now, event: 'open · failing', detail: 'Degraded', priority: 'high' }],
   runs: [],
 }
@@ -104,6 +111,8 @@ test('history, incident links, deep reload and safe expandable evidence', async 
   await expect(page.getByText('503')).toBeVisible()
   await page.getByText(/Source incident/).click()
   await expect(page.getByText('Incident timeline')).toBeVisible()
+  await expect(page.getByText(/Possible daily pattern/)).toBeVisible()
+  await expect(page.locator('a[href="/incidents/prior-1"]')).toBeVisible()
   await page.goBack()
   await expect(page.getByText('Execution timeline')).toBeVisible()
 })
@@ -332,4 +341,11 @@ test('overview keeps each activity link below its list across layouts', async ({
   await page.setViewportSize({ width: 375, height: 812 })
   const [top, bottom] = await bounds()
   expect(top.bottom).toBeLessThanOrEqual(bottom.top)
+})
+
+test('incident without a comparison explains missing history', async ({ page }) => {
+  await page.route('**/api' + incidentPath, (route) =>
+    route.fulfill({ json: { ...incident, recurrence: null } }))
+  await page.goto(incidentPath)
+  await expect(page.getByText(/Comparisons need three prior days/)).toBeVisible()
 })

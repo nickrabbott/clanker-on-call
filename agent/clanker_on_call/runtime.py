@@ -19,6 +19,7 @@ from clanker_on_call.config import (
 )
 from clanker_on_call.history import History
 from clanker_on_call.incidents.models import Incident, IncidentState
+from clanker_on_call.incidents.recurrence import with_history
 from clanker_on_call.incidents.policy import resolve_policy
 from clanker_on_call.notifications import NotificationProvider
 from clanker_on_call.notifications.messages import investigation_notice
@@ -121,6 +122,10 @@ class Runtime:
                 if action:
                     tools = {**tools, action.spec.name: action}
                     policy = JellyfinPolicy(str(incident.id), incident.resource)
+            # Keep the stored run and action preconditions tied to the original observation.
+            if incident_id:
+                summary = with_history(incident.summary, self.history.recurrence(incident_id))
+                incident = replace(incident, summary=summary)
             async with connect() as client:
                 outcome = await investigate(
                     incident, model=adapter(client, model, secrets), registry=tools,

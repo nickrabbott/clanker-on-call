@@ -7,6 +7,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from clanker_on_call.incidents import verification
+from clanker_on_call.incidents.recurrence import recurrence
 from clanker_on_call.incidents.store import SCHEMA, incident_summary, observe
 
 
@@ -99,6 +100,11 @@ class History:
             current = [{**incident_summary(row), "latest_run_id": row["latest_run_id"]} for row in active]
             return current + [incident_summary(row) for row in recent]
 
+    def recurrence(self, identifier):
+        with self.connect() as db:
+            db.execute("BEGIN")
+            return recurrence(db, identifier)
+
     def incident(self, identifier):
         with self.connect() as db:
             db.execute("BEGIN")
@@ -109,7 +115,8 @@ class History:
                                    WHERE incident=? ORDER BY id""", (identifier,))
             runs = db.execute("""SELECT id,at,state FROM runs JOIN incident_runs ON runs.id=run_id
                                  WHERE incident_id=? ORDER BY at DESC, runs.rowid DESC""", (identifier,))
-            return {**incident_summary(row), "events": [dict(event) for event in events],
+            return {**incident_summary(row), "recurrence": recurrence(db, identifier),
+                    "events": [dict(event) for event in events],
                     "runs": [dict(run) for run in runs]}
 
     def verification_for(self, check: str) -> verification.Verification | None:

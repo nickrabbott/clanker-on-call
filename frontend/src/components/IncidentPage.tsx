@@ -165,6 +165,27 @@ export function IncidentPage({ id }: { id: string }) {
             )}
           </dl>
           <small>{item.id}</small>
+          <h3>Historical context</h3>
+          {!item.recurrence ? (
+            <p>No earlier matches or enough same-time samples yet. Comparisons need three prior days.</p>
+          ) : (
+            <section>
+              {item.recurrence.baseline && <p>{item.recurrence.baseline}</p>}
+              {item.recurrence.prior.length > 0 && (
+                <p>Same check and opening reason · up to 7 matches in the prior 14 days</p>
+              )}
+              {item.recurrence.daily_streak > 0 && (
+                <strong>Possible daily pattern · {item.recurrence.daily_streak} detections 23–25 hours apart</strong>
+              )}
+              {item.recurrence.prior.map((prior) => (
+                <p key={prior.id}>
+                  <Link to={'/incidents/' + prior.id}>{local(prior.detected)}</Link>
+                  {' · '}Resolved in ~{prior.minutes} min
+                  {prior.action && <small>{prior.action} request · {prior.outcome ?? 'unknown'}</small>}
+                </p>
+              ))}
+            </section>
+          )}
         </section>
       </div>
     </>

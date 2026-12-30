@@ -30,6 +30,11 @@ export interface Incident {
   streak: number
 }
 export interface IncidentDetail extends Incident {
+  recurrence?: {
+    baseline: string | null
+    daily_streak: number
+    prior: { id: string; detected: string; minutes: number; action: string | null; outcome: string | null }[]
+  } | null
   can_launch: boolean
   events: { at: number; event: string; detail: string; priority: string | null }[]
   runs: Pick<Investigation, 'id' | 'state' | 'at'>[]

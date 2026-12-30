@@ -256,6 +256,22 @@ Defer queues, historical retrieval, webhook servers and generic remediation exec
 until a milestone needs them. SQLite under /data stores checks and reports.
 Store verified facts separately from model hypotheses and approved runbooks.
 
+### Incident recurrence
+
+The incident page and linked investigations read the same bounded SQLite
+summary. First detection anchors the lookback, even when reviewing an old
+incident. The latest 100 resolutions for that check in the preceding 14 days
+supply up to seven matches by opening reason. Three or more consecutive
+detections separated by 23–25 hours suggest daily recurrence. No prior
+reports, guidance, raw details or tool outputs enter the model through this path.
+
+For each of 14 prior UTC days, the nearest sample within 30 minutes of
+the detection time contributes one status. Three sampled days are required.
+Recognized measurements also yield a range and median across at least three
+comparable days. The runtime appends context within the existing summary
+budget after binding any action to the original observation. History never
+changes admission, verification, escalation, permissions or check settings.
+
 Service cards link by check to the active incident. SQLite selects its newest
 linked investigation independently of the dashboard’s 20 most recent runs.
 

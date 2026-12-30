@@ -628,3 +628,22 @@ actions. The notification setting does not verify delivery. The read-only
 `GET /api/configuration` endpoint requires the same proxy protection as
 the dashboard. Change settings in the deployment environment and restart
 the agent to apply them.
+
+### Historical context
+
+Open an incident to compare it with up to seven earlier resolutions for
+the same check and opening reason in the preceding 14 days. Links lead to
+the earlier timelines. Three successive detections spaced 23–25 hours
+apart flag a possible daily pattern.
+
+Every check can show a same-time comparison after three sampled days.
+Each day contributes the closest poll within 30 minutes of the first
+detection's UTC time. Missing days are excluded. Unknown results count
+separately. Recognized response times and guide coverage also show the
+range and median for at least three comparable readings. Guide comparisons
+require the same target and channel count. Channel membership can change.
+
+Linked investigations receive this context automatically. Frequent failures
+can still indicate a service problem. Recommendations may cover operational
+changes, alert tuning and the warning time at risk. Configuration changes
+require operator review. History retention limits the available evidence.
