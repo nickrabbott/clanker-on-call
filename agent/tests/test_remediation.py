@@ -12,7 +12,7 @@ from clanker_on_call.config import Limits, tool_factories
 from clanker_on_call.history import History
 from clanker_on_call.incidents.models import Incident
 from clanker_on_call.incidents.policy import resolve_policy
-from clanker_on_call.policies.permissions import GuideReads, JellyfinPolicy
+from clanker_on_call.policies.permissions import GuideReads, RemediationPolicy
 from clanker_on_call.runtime import Runtime
 from clanker_on_call.services.jellyfin import JellyfinClient
 from clanker_on_call.tools.dispatcher import dispatch
@@ -44,7 +44,7 @@ def active(tmp_path):
 def test_grants_are_scoped(active):
     run, tool = active
     assert NAME not in {spec.name for spec in tool_factories()}
-    policy = JellyfinPolicy(tool.run_id, CHECK)
+    policy = RemediationPolicy(tool.run_id, CHECK)
     for candidate, grant, args in [
         (run, GuideReads(), {}), (replace(run, source="manual"), policy, {}),
         (replace(run, resource="export"), policy, {}),
@@ -120,6 +120,9 @@ def test_agent_decides_and_monitor_verifies(active, enabled, monkeypatch):
     runtime.history = tool.history
     runtime.auto = runtime.suppress_notifications = True
     runtime.allow_refresh = enabled
+    facts = {"reason": "failure", "detected": "2026-01-03T06:00:00+00:00",
+             "baseline": "2 healthy, 1 failing, 0 unknown", "daily_streak": 0, "prior": []}
+    monkeypatch.setattr(runtime.history, "recurrence", lambda identifier: facts)
     runtime.provider, runtime.limits, runtime.service_secrets = "openai", Limits(), ()
     monkeypatch.setenv("OPENAI_MODEL", "test")
     read = JellyfinRefreshStatusTool(tool.client)
@@ -137,6 +140,8 @@ def test_agent_decides_and_monitor_verifies(active, enabled, monkeypatch):
          patch.object(tool.client, "idle_guide_task", return_value=TASK["Id"]), \
          patch.object(tool.client, "start_guide_task", return_value=204) as start:
         asyncio.run(runtime.finish_reserved(run, "", tool.incident_id))
+    assert facts["baseline"] in model.await_args.args[0].problem
+    assert runtime.history.investigations(str(run.id))[0]["summary"] == run.summary
     assert start.await_count == int(enabled)
     assert (NAME in {s.name for s in model.await_args.args[1]}) == enabled
     assert NAME not in runtime.tools

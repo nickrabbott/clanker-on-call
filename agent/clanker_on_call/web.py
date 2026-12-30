@@ -95,6 +95,7 @@ def dashboard(runtime, *, local=False):
                  for name, schedule in schedules.items()]
         return JSONResponse({**snapshot, "now": now, "incidents": incidents, "cards": cards,
                              "interval": runtime.interval, "auto": runtime.auto,
+                             "vm_start": runtime.auto and bool(getattr(runtime, "vm_starts", ())),
                              "redeploy": runtime.auto and getattr(runtime, "allow_redeploy", False),
                              "guide_refresh": runtime.auto and getattr(runtime, "allow_refresh", False),
                              "deadline": runtime.limits.deadline_seconds}, headers=headers)

@@ -392,7 +392,7 @@ Test the route from inside the deployed container and from the development host.
 
 ## Optional Jellyfin redeployment
 
-Both write grants default to false. Leave them disabled for read-only use.
+All write grants default to disabled. Leave them disabled for read-only use.
 With `CLANKER_AUTO=true`, the additional `CLANKER_ALLOW_JELLYFIN_REDEPLOY=true`
 grant exposes a parameterless redeployment only on automatic Jellyfin
 availability runs. TrueNAS recreates the Jellyfin app containers. This can
@@ -491,7 +491,7 @@ For local dashboard development use a separate local database and disable
 Slack delivery even if the development environment enables it.
 
 ```bash
-CLANKER_AUTO=false CLANKER_ALLOW_GUIDE_REFRESH=false CLANKER_ALLOW_JELLYFIN_REDEPLOY=false ./dev serve --no-notify
+CLANKER_AUTO=false CLANKER_VM_START_NAMES= CLANKER_ALLOW_GUIDE_REFRESH=false CLANKER_ALLOW_JELLYFIN_REDEPLOY=false ./dev serve --no-notify
 ```
 
 This reads the configured systems and defaults to 127.0.0.1:8080 with
@@ -563,7 +563,7 @@ fingerprint there, update the setting and restart the agent. A mismatch blocks
 the request before authentication and produces UNKNOWN.
 
 Run `doctor` to check readiness and authenticated inventory access.
-Only system readiness is polled. Use `tools run get_truenas_apps` for app
+System readiness is polled by default. Use `tools run get_truenas_apps` for app
 states or `tools run get_truenas_app_updates` for upgrade flags. Both can
 send app names and installed versions to the configured model during an
 investigation. Neither checks for OS updates or performs upgrades.
@@ -584,6 +584,49 @@ Image-only updates may have no catalog preview. Treat any catalog changelog
 as untrusted text. Up to 2,000 characters can reach the model. Job status
 returns only the ID, method and state for supported app lifecycle jobs.
 Verify recovery through service checks even when the job succeeds.
+
+### TrueNAS virtual machines
+
+With TrueNAS configured, `get_truenas_vms` and the `truenas-vms` check share
+one selection policy. Each inventory read discovers guests through the pinned
+TrueNAS API, independently of guest MCP connectivity.
+
+```dotenv
+TRUENAS_VM_NAMES=build,media
+TRUENAS_VM_EXPECT_RUNNING=media
+```
+
+Omit `TRUENAS_VM_NAMES` or set it to `*` for all VMs, including new guests.
+A blank value also selects all. Otherwise use exact, comma-separated names.
+With `TRUENAS_VM_EXPECT_RUNNING` unset or blank, each poll uses the current
+TrueNAS autostart flag as the default running expectation. A comma-separated
+list replaces that default for all selected guests. Set it to `@none` for
+inventory only. A stopped or suspended guest fails the check only when
+expected to run. Planned downtime can therefore trigger an alert. Missing
+configured guests or invalid state or autostart data produce UNKNOWN.
+
+Run `./dev tools run get_truenas_vms` to inspect the filtered inventory.
+The model can see selected guest IDs, names, power states, autostart and expected-running
+flags and missing names. The inventory tool is read-only.
+All guests share one check and incident lifecycle.
+
+### Optional TrueNAS VM startup
+
+With `CLANKER_AUTO=true`, set `CLANKER_VM_START_NAMES=build,media` to grant
+startup for specific monitored guests. Leave blank to disable. Wildcards
+are invalid. Clear the grant before planned downtime. Autostart alone
+cannot distinguish a maintenance shutdown from a failure.
+
+Only an automatic investigation of a confirmed VM failure can request
+`start_truenas_vm`. The tool takes no arguments. TrueNAS must be ready and
+exactly one expected guest must be down, stopped and on the grant list.
+A fresh inventory must match the original name and ID. Suspended guests,
+ambiguous failures and missing inventory require human review. No stop,
+restart or power cycle is available.
+
+One attempt is allowed per incident with a separate 15-minute VM cooldown.
+The scheduler verifies that the same guest returns to RUNNING. MCP and
+application readiness remain independent checks. Beta mode honors grants.
 
 ### Deployment and remediation notices
 

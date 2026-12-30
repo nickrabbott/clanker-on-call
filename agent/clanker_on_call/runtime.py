@@ -15,7 +15,7 @@ from clanker_on_call.agent.loop import investigate
 from clanker_on_call.agent.models import StopReason
 from clanker_on_call.config import (
     DEFAULT_DAILY_RUNS, Limits, SettingError, dashboard_url, get_setting,
-    investigation_tools, load_checks, load_jellyfin, load_truenas, load_schedule, model_provider,
+    investigation_tools, load_checks, load_jellyfin, load_truenas, load_schedule, model_provider, vm_scope,
 )
 from clanker_on_call.history import History
 from clanker_on_call.incidents.models import Incident, IncidentState
@@ -26,10 +26,12 @@ from clanker_on_call.notifications.messages import investigation_notice
 from clanker_on_call.notifications.incidents import deliver_pending
 from clanker_on_call.notifications.operations import announce_deployment, deliver_remediations, release_version
 from clanker_on_call.notifications.slack import SlackWebhook
+from clanker_on_call.monitoring.checks.health import TrueNasVmsProbe
 from clanker_on_call.monitoring.checks.runner import Status
 from clanker_on_call.monitoring.scheduler import Scheduler
-from clanker_on_call.policies.permissions import GuideReads, JellyfinPolicy
+from clanker_on_call.policies.permissions import GuideReads, RemediationPolicy
 from clanker_on_call.tools.redeploy import RedeployJellyfin
+from clanker_on_call.tools.vm import StartVm
 from clanker_on_call.tools.refresh import RefreshGuide
 from clanker_on_call.providers.anthropic import AnthropicModel
 from clanker_on_call.tools.sanitize import redact
@@ -42,6 +44,7 @@ def positive(key, default):
 class Runtime:
     allow_refresh = False
     allow_redeploy = False
+    vm_starts = frozenset()
     suppress_notifications = False
     webhook_setting = "SLACK_WEBHOOK_URL"
 
@@ -52,6 +55,11 @@ class Runtime:
         self.allow_redeploy = get_setting("CLANKER_ALLOW_JELLYFIN_REDEPLOY", "false").lower() == "true"
         if self.allow_redeploy and not get_setting("TRUENAS_URL", ""):
             raise SettingError("Jellyfin redeployment requires TRUENAS_URL")
+        grants = get_setting("CLANKER_VM_START_NAMES", "")
+        if grants:
+            self.vm_starts = frozenset(name.strip() for name in grants.split(","))
+            if any(not name or "*" in name for name in self.vm_starts) or not get_setting("TRUENAS_URL", ""):
+                raise SettingError("VM startup requires exact guest names and TRUENAS_URL")
         self.allow_refresh = get_setting("CLANKER_ALLOW_GUIDE_REFRESH", "false").lower() == "true"
         self.limits = Limits.from_env()
         self.daily = positive("CLANKER_DAILY_RUNS", DEFAULT_DAILY_RUNS)
@@ -119,9 +127,12 @@ class Runtime:
                     action = RefreshGuide(load_jellyfin(), self.history, incident_id, str(incident.id))
                 if self.allow_redeploy and incident.resource == "jellyfin":
                     action = RedeployJellyfin(load_jellyfin(), load_truenas(), self.history, incident_id, str(incident.id))
+                if self.vm_starts and incident.resource == "truenas-vms":
+                    action = StartVm(load_truenas(), self.history, incident_id, str(incident.id),
+                                     incident.summary, self.vm_starts, *vm_scope())
                 if action:
                     tools = {**tools, action.spec.name: action}
-                    policy = JellyfinPolicy(str(incident.id), incident.resource)
+                    policy = RemediationPolicy(str(incident.id), incident.resource)
             # Keep the stored run and action preconditions tied to the original observation.
             if incident_id:
                 summary = with_history(incident.summary, self.history.recurrence(incident_id))
@@ -161,15 +172,19 @@ class Runtime:
             provider = self.notification_provider()
             if not provider:
                 return
-            refresh = redeploy = None
-            if (self.allow_refresh or self.allow_redeploy) and incident_id:
+            refresh = redeploy = vm_start = None
+            if (self.allow_refresh or self.allow_redeploy or self.vm_starts) and incident_id:
                 item = self.history.incident(incident_id)
                 for event in item["events"] if item else ():
                     if event["detail"] == f"Run {run_id}" and event["event"].startswith("guide refresh "):
                         refresh = event["event"].removeprefix("guide refresh ")
                     if event["detail"].startswith(f"Run {run_id}") and event["event"].startswith("Jellyfin redeploy "):
                         redeploy = event["event"].removeprefix("Jellyfin redeploy ")
-            await provider.send(investigation_notice(run_id, incident_id, report, dashboard_url(), refresh, redeploy))
+                    if event["detail"] == f"Run {run_id}" and event["event"].startswith("TrueNAS VM start "):
+                        vm_start = event["event"].removeprefix("TrueNAS VM start ")
+            await provider.send(investigation_notice(
+                run_id, incident_id, report, dashboard_url(), refresh, redeploy, vm_start
+            ))
         except Exception as error:
             logging.warning("Investigation %s notification unconfirmed (%s)", run_id, type(error).__name__)
         else:
@@ -178,6 +193,8 @@ class Runtime:
     async def poll(self):
         policies = {}
         for check in self.checks:
+            if isinstance(check, TrueNasVmsProbe):
+                check.verification = self.history.verification_for
             key = "CLANKER_PRIORITY_" + check.name.upper().replace("-", "_")
             try:
                 policies[check.name] = resolve_policy(get_setting(key, "medium").lower())
@@ -210,7 +227,7 @@ class Runtime:
                     await announce_deployment(
                         self.history, provider, origin,
                         "Beta" if self.webhook_setting == "BETA_SLACK_WEBHOOK_URL" else "Production",
-                        release_version(), auto=self.auto, refresh=self.allow_refresh, redeploy=self.allow_redeploy,
+                        release_version(), auto=self.auto, refresh=self.allow_refresh, redeploy=self.allow_redeploy, vm_start=bool(self.vm_starts),
                     )
 
         def coordinate(result, state):
@@ -249,7 +266,8 @@ class Runtime:
             task = tasks.create_task(self.finish_reserved(incident, "", identifier))
             # Avoid sleeping through an action started just after this callback.
             if not verification and ((self.allow_refresh and name == "jellyfin-guide")
-                                     or (self.allow_redeploy and name == "jellyfin")):
+                                     or (self.allow_redeploy and name == "jellyfin")
+                                     or (self.vm_starts and name == "truenas-vms")):
                 candidates[name] = task
                 scheduler.verifying.add(name)
 

@@ -90,7 +90,23 @@ class TrueNasClient:
         """Submit exactly one app.redeploy job. No model-selected app or payload."""
         return self._request("app/redeploy", ready=ready)
 
-    def _request(self, path: str, *, ready=None, app=None, job_id=None) -> dict:
+    def vms(self, names: frozenset[str] | None, expected: frozenset[str] | None) -> dict:
+        """Filter inventory before any guest data reaches observers or model tools."""
+        result = self._request("vm", names=names)
+        if "error" in result:
+            return result
+        for guest in result["vms"]:
+            guest["expected_running"] = guest["autostart"] if expected is None else guest["name"] in expected
+        wanted = names or expected or frozenset()
+        result["missing"] = sorted(wanted - {guest["name"] for guest in result["vms"]})
+        return result
+
+    def start_vm(self, vm_id: int, ready: Callable[[], bool]) -> dict:
+        if type(vm_id) is not int or vm_id <= 0:
+            raise ValueError("Invalid VM ID")
+        return self._request("vm/start", vm_id=vm_id, ready=ready)
+
+    def _request(self, path: str, *, ready=None, app=None, job_id=None, names=None, vm_id=None) -> dict:
         try:
             with closing(_PinnedConnection(self.host, self.port, self.pin)) as conn:
                 headers = {"Authorization": f"Bearer {self._key}"}
@@ -100,6 +116,12 @@ class TrueNasClient:
                         return {"error": "Playback check expired", "outcome": "not started"}
                     headers["Content-Type"] = "application/json"
                     conn.request("POST", "/api/v2.0/app/redeploy", body=b'"jellyfin"', headers=headers)
+                elif path == "vm/start":
+                    conn.connect()
+                    if not ready():
+                        return {"error": "VM check expired", "outcome": "not started"}
+                    headers["Content-Type"] = "application/json"
+                    conn.request("POST", f"/api/v2.0/vm/id/{vm_id}/start", body=b"{}", headers=headers)
                 elif path == "app/upgrade_summary":
                     headers["Content-Type"] = "application/json"
                     body = json.dumps({"app_name": app, "options": {}}).encode()
@@ -109,17 +131,39 @@ class TrueNasClient:
                 else:
                     conn.request("GET", "/api/v2.0/" + path, headers=headers)
                 with conn.getresponse() as response:
-                    if response.status != 200 and not (path == "app/redeploy" and response.status == 202):
+                    if response.status != 200 and not (path in ("app/redeploy", "vm/start") and response.status == 202):
                         return {"error": f"TrueNAS HTTP {response.status}", "status_code": response.status}
                     limit = 2 * 1024 * 1024
                     body = response.read(limit + 1)
                     if len(body) > limit:
                         return {"error": "TrueNAS response too large"}
+            if path == "vm/start" and body.strip() in (b"", b"null", b"true"):
+                return {"outcome": "accepted", "verification": "pending"}
             data = json.loads(body)
-            if path == "app/redeploy":
+            if path in ("app/redeploy"):
                 if type(data) is not int or data <= 0:
                     raise ValueError
                 return {"outcome": "accepted", "job_id": data, "verification": "pending"}
+            if path == "vm/start":
+                return {"outcome": "unconfirmed"}
+            if path == "vm":
+                if not isinstance(data, list):
+                    raise ValueError
+                guests = {}
+                for row in data:
+                    if not isinstance(row, dict) or not isinstance(row.get("name"), str):
+                        raise ValueError
+                    name = row["name"]
+                    if names is not None and name not in names:
+                        continue
+                    status = row.get("status")
+                    if (not name or name in guests or type(row.get("id")) is not int
+                            or type(row.get("autostart")) is not bool or not isinstance(status, dict)
+                            or status.get("state") not in ("RUNNING", "STOPPED", "SUSPENDED")):
+                        raise ValueError
+                    guests[name] = {"id": row["id"], "name": name, "state": status["state"],
+                                    "autostart": row["autostart"]}
+                return {"vms": list(guests.values()), "count": len(guests)}
             if path == "system/state":
                 if data not in ("READY", "BOOTING", "SHUTTING_DOWN"):
                     raise ValueError
@@ -174,6 +218,9 @@ class TrueNasClient:
     def app_status(self, app: str) -> dict:
         return self._request("app", app=app)
 
+    def upgrade_preview(self, app: str) -> dict:
+        return self._request("app/upgrade_summary", app=app)
+
     def update_details(self, app: str) -> dict:
         current = self.app_status(app)
         if "error" in current:
@@ -181,7 +228,7 @@ class TrueNasClient:
         current.pop("active_workloads")
         if not current["upgrade_available"]:
             return current
-        preview = self._request("app/upgrade_summary", app=app)
+        preview = self.upgrade_preview(app)
         return {**current, **preview}
 
     def job_status(self, job_id: int) -> dict:

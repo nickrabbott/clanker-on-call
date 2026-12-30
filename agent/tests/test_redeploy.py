@@ -9,7 +9,7 @@ from clanker_on_call.config import Limits
 from clanker_on_call.history import History
 from clanker_on_call.incidents.models import Incident
 from clanker_on_call.incidents.policy import resolve_policy
-from clanker_on_call.policies.permissions import GuideReads, JellyfinPolicy
+from clanker_on_call.policies.permissions import GuideReads, RemediationPolicy
 from clanker_on_call.services.errors import ServiceError
 from clanker_on_call.services.jellyfin import JellyfinClient
 from clanker_on_call.tools.dispatcher import dispatch
@@ -56,7 +56,7 @@ def active(tmp_path):
 
 def test_only_fixed_target_for_authorized_run(active):
     run, tool = active
-    grant = JellyfinPolicy(tool.run_id, "jellyfin")
+    grant = RemediationPolicy(tool.run_id, "jellyfin")
     def invoke(policy, args):
         return asyncio.run(dispatch(ToolCall("a", tool.spec.name, args), incident=run,
                                     registry={tool.spec.name: tool}, policy=policy, limits=Limits()))

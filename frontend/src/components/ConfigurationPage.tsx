@@ -110,6 +110,7 @@ export function ConfigurationPage({ data }: { data: Snapshot }) {
           </p>
           <dl>
             <Setting label="Jellyfin guide refresh" value={data.guide_refresh} />
+            <Setting label="TrueNAS · Selected VM startup" value={data.vm_start} />
             <Setting label="TrueNAS · Jellyfin redeploy" value={data.redeploy} />
           </dl>
           <small>

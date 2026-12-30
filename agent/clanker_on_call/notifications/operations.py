@@ -13,7 +13,7 @@ def release_version():
     return "v" + tomllib.loads(project.read_text())["project"]["version"]
 
 
-async def announce_deployment(history, provider, origin, environment, version, *, auto, refresh, redeploy):
+async def announce_deployment(history, provider, origin, environment, version, *, auto, refresh, redeploy, vm_start=False):
     """Reserve one attempt per version transition, including a downgrade."""
     with history.connect() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -26,7 +26,7 @@ async def announce_deployment(history, provider, origin, environment, version, *
     if row:
         lines.append(f"Previous version · {row['version']}")
     for label, enabled in (("Automatic investigations", auto), ("Guide refresh", auto and refresh),
-                           ("Jellyfin redeployment", auto and redeploy)):
+                           ("Jellyfin redeployment", auto and redeploy), ("VM startup", auto and vm_start)):
         lines.append(f"{label} · {'Enabled' if enabled else 'Disabled'}")
     try:
         await provider.send(Notification(
@@ -56,6 +56,9 @@ async def deliver_remediations(history, provider, names, origin):
         guide = row["action"] == "refresh_jellyfin_guide"
         action = "Jellyfin guide refresh" if guide else "Jellyfin redeploy"
         reason = "Guide coverage below target" if guide else "Jellyfin availability check failed"
+        if row["action"] == "start_truenas_vm":
+            action = "TrueNAS VM start"
+            reason = "Expected VM stopped"
         if measurement := _measurement(row["baseline"]):
             reason += f" · {measurement}"
         elapsed = max(0, round(row["observed"] - row["started"]))

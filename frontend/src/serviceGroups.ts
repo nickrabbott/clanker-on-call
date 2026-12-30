@@ -9,7 +9,7 @@ const groups = [
     title: 'Jellyfin',
     checks: ['jellyfin', 'jellyfin-external', 'jellyfin-guide'],
   },
-  { id: 'truenas', title: 'TrueNAS', checks: ['truenas', 'xmltv-file'] },
+  { id: 'truenas', title: 'TrueNAS', checks: ['truenas', 'truenas-vms', 'xmltv-file'] },
   { id: 'hdhomerun', title: 'HDHomeRun', checks: ['hdhomerun'] },
 ]
 
@@ -19,6 +19,7 @@ const labels = new Map([
   ['jellyfin-guide', 'Guide coverage'],
   ['export', 'TV guide export'],
   ['xmltv-file', 'XMLTV file coverage'],
+  ['truenas-vms', 'Virtual machines'],
   ['ubuntu-mcp', 'MCP connectivity'],
   ['truenas', 'API health'],
   ['hdhomerun', 'Tuner discovery'],

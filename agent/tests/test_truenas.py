@@ -112,7 +112,7 @@ def test_redeploy_never_sends_on_pin_mismatch(peer):
     peer.sendall.assert_not_called()
 
 
-def read_tool(name, **args):
+def read_tool(name, /, **args):
     factory = next(make for spec, make in tool_factories().items() if spec.name == name)
     return asyncio.run(_probe(name, factory, args, Limits()))
 
@@ -177,3 +177,97 @@ def test_job_scope(peer, method, identifier):
 def test_invalid_read_parameters(peer, name, args):
     assert read_tool(name, **args).error
     peer.sendall.assert_not_called()
+
+
+def vm_row(name, state, vm_id=1):
+    return {"id": vm_id, "name": name, "autostart": False, "status": {"state": state}, "devices": ["private"]}
+
+
+@pytest.mark.parametrize("selection, names", [
+    ("", ["build", "media", "other"]), ("*", ["build", "media", "other"]),
+    ("build, media", ["build", "media"]), ("media", ["media"]),
+])
+def test_vm_inventory_scope(peer, monkeypatch, selection, names):
+    monkeypatch.setenv("TRUENAS_VM_NAMES", selection)
+    monkeypatch.setenv("TRUENAS_VM_EXPECT_RUNNING", "media")
+    reply(peer, [vm_row("build", "RUNNING"), vm_row("media", "STOPPED", 2), vm_row("other", "SUSPENDED", 3)])
+    data = read_tool("get_truenas_vms").data
+    assert [vm["name"] for vm in data["vms"]] == names
+    assert [vm["name"] for vm in data["vms"] if vm["expected_running"]] == ["media"]
+    assert data["count"] == len(names) and data["missing"] == []
+    assert "private" not in str(data)
+    assert peer.sendall.call_args.args[0].startswith(b"GET /api/v2.0/vm ")
+    assert read_tool("get_truenas_vms", name="other").error
+    peer.sendall.assert_called_once()
+
+
+@pytest.mark.parametrize("selection, expected, state, verdict", [
+    ("*", "", "STOPPED", Status.OK),
+    ("*", "build", "STOPPED", Status.FAILING),
+    ("build", "build", "SUSPENDED", Status.FAILING),
+    ("build", "build", "RUNNING", Status.OK),
+    ("*", "missing", "RUNNING", Status.UNKNOWN),
+    ("missing", "", "RUNNING", Status.UNKNOWN),
+    ("*", "", "unexpected", Status.UNKNOWN),
+])
+def test_vm_monitoring(peer, monkeypatch, selection, expected, state, verdict):
+    from clanker_on_call.config import vm_scope
+    from clanker_on_call.monitoring.checks.health import TrueNasVmsProbe
+
+    monkeypatch.setenv("TRUENAS_VM_NAMES", selection)
+    monkeypatch.setenv("TRUENAS_VM_EXPECT_RUNNING", expected)
+    reply(peer, [vm_row("build", state)])
+    assert run_check(TrueNasVmsProbe(load_truenas(), *vm_scope())).status == verdict
+
+
+@pytest.mark.parametrize("selection, expected", [("build,", ""), ("*,build", ""), ("build", "other"), ("*", "*")])
+def test_invalid_vm_scope(peer, monkeypatch, selection, expected):
+    from clanker_on_call.config import SettingError
+
+    monkeypatch.setenv("TRUENAS_VM_NAMES", selection)
+    monkeypatch.setenv("TRUENAS_VM_EXPECT_RUNNING", expected)
+    with pytest.raises(SettingError):
+        tool_factories()
+    peer.sendall.assert_not_called()
+
+
+@pytest.mark.parametrize("override, expected", [
+    (None, ["build"]), ("", ["build"]), ("media", ["media"]), ("@none", []),
+])
+def test_vm_autostart_default_and_overrides(peer, monkeypatch, override, expected):
+    from clanker_on_call.config import vm_scope
+    from clanker_on_call.monitoring.checks.health import TrueNasVmsProbe
+
+    for key in ("TRUENAS_VM_NAMES", "TRUENAS_VM_EXPECT_RUNNING"):
+        monkeypatch.delenv(key, raising=False)
+        monkeypatch.delenv(key + "_FILE", raising=False)
+    if override is not None:
+        monkeypatch.setenv("TRUENAS_VM_EXPECT_RUNNING", override)
+    rows = [dict(vm_row("build", "STOPPED"), autostart=True), vm_row("media", "RUNNING", 2)]
+    reply(peer, rows)
+    data = read_tool("get_truenas_vms").data
+    assert [vm["name"] for vm in data["vms"] if vm["expected_running"]] == expected
+    probe = TrueNasVmsProbe(load_truenas(), *vm_scope())
+    reply(peer, rows)
+    assert run_check(probe).status == (Status.FAILING if "build" in expected else Status.OK)
+    rows[0]["autostart"] = False
+    reply(peer, rows)
+    assert run_check(probe).status == Status.OK
+
+
+@pytest.mark.parametrize("value", [None, "false", 1])
+def test_invalid_autostart_is_unknown(peer, value):
+    from clanker_on_call.monitoring.checks.health import TrueNasVmsProbe
+
+    reply(peer, [dict(vm_row("build", "STOPPED"), autostart=value)])
+    assert run_check(TrueNasVmsProbe(load_truenas(), None, None)).status == Status.UNKNOWN
+
+
+def test_start_vm_pinned_request(peer):
+    client = load_truenas()
+    assert client.start_vm(7, lambda: False)["outcome"] == "not started"
+    peer.sendall.assert_not_called()
+    reply(peer, None)
+    assert client.start_vm(7, lambda: True)["outcome"] == "accepted"
+    assert b"POST /api/v2.0/vm/id/7/start " in peer.sendall.call_args_list[0].args[0]
+    assert peer.sendall.call_args.args[0] == b"{}"

@@ -77,6 +77,7 @@ export interface Snapshot {
   runs: Investigation[]
   auto: boolean
   guide_refresh: boolean
+  vm_start: boolean
   redeploy: boolean
 }
 

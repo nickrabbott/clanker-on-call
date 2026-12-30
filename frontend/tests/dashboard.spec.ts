@@ -349,3 +349,23 @@ test('incident without a comparison explains missing history', async ({ page }) 
   await page.goto(incidentPath)
   await expect(page.getByText(/Comparisons need three prior days/)).toBeVisible()
 })
+
+test('VM incidents degrade TrueNAS independently of guest MCP connectivity', async ({ page }) => {
+  await page.route('**/api/status', (route) =>
+    route.fulfill({
+      json: {
+        ...snapshot,
+        cards: [
+          { name: 'truenas-vms', interval: 60, samples: [{ at: now, status: 'failing', detail: 'build STOPPED' }] },
+          { name: 'ubuntu-mcp', interval: 60, samples: [{ at: now, status: 'unknown', detail: 'Timeout' }] },
+        ],
+      },
+    }),
+  )
+  await page.goto('/')
+  const nas = page.getByRole('article', { name: 'TrueNAS' })
+  await expect(nas.getByText('Virtual machines')).toBeVisible()
+  await expect(nas.locator('.badge').first()).toHaveText('degraded')
+  const ubuntu = page.getByRole('article', { name: 'Ubuntu' })
+  await expect(ubuntu.locator('.badge').first()).toHaveText('unknown')
+})

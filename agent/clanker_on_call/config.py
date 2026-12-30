@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, PositiveInt
 
 from clanker_on_call.monitoring.checks.export import ExportCheck
 from clanker_on_call.monitoring.checks.guide import GuideCheck
-from clanker_on_call.monitoring.checks.health import HdHomerunProbe, JellyfinProbe, TrueNasProbe, UbuntuMcpProbe
+from clanker_on_call.monitoring.checks.health import HdHomerunProbe, JellyfinProbe, TrueNasProbe, UbuntuMcpProbe, TrueNasVmsProbe
 from clanker_on_call.monitoring.checks.runner import Check
 from clanker_on_call.monitoring.scheduler import Schedule
 from clanker_on_call.services.hdhomerun import HdHomerunClient
@@ -34,7 +34,7 @@ from clanker_on_call.tools.xmltv import ExportLogsTool, XmltvCoverageTool, Xmltv
 
 DEFAULT_DAILY_RUNS = "20"
 CONFIRMATION_SECONDS = {
-    "ubuntu-mcp": 30,
+    "ubuntu-mcp": 30, "truenas-vms": 30,
     "jellyfin": 15, "jellyfin-external": 15, "truenas": 30, "hdhomerun": 15, "export": 30, "xmltv-file": 60, "jellyfin-guide": 60,
 }
 
@@ -99,6 +99,27 @@ def load_jellyfin() -> JellyfinClient:
     )
 
 
+def vm_scope() -> tuple[frozenset[str] | None, frozenset[str] | None]:
+    """None selects all guests for discovery or uses autostart for desired state."""
+    def names(key: str, value: str) -> frozenset[str]:
+        items = frozenset(part.strip() for part in value.split(","))
+        if any(not item or "*" in item for item in items):
+            raise SettingError(f"{key} requires comma-separated VM names")
+        return items
+
+    selected = get_setting("TRUENAS_VM_NAMES", "*")
+    required = get_setting("TRUENAS_VM_EXPECT_RUNNING", "")
+    scope = None if selected == "*" else names("TRUENAS_VM_NAMES", selected)
+    if not required:
+        return scope, None
+    if required == "@none":
+        return scope, frozenset()
+    expected = names("TRUENAS_VM_EXPECT_RUNNING", required)
+    if scope is not None and not expected <= scope:
+        raise SettingError("Expected VMs must be included in TRUENAS_VM_NAMES")
+    return scope, expected
+
+
 def load_truenas() -> TrueNasClient:
     try:
         return TrueNasClient(get_setting("TRUENAS_URL"), get_setting("TRUENAS_CERT_SHA256"),
@@ -149,6 +170,8 @@ def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
         factories[JellyfinExternalHealthTool.spec] = lambda: JellyfinExternalHealthTool(JellyfinExternal(origin))
     if get_setting("TRUENAS_URL", ""):
         nas = cache(load_truenas)
+        scope = vm_scope()
+        factories[truenas.VMS] = lambda: truenas.TrueNasTool(truenas.VMS, lambda: nas().vms(*scope))
         factories[truenas.STATUS] = lambda: truenas.TrueNasTool(truenas.STATUS, nas().app_status)
         factories[truenas.DETAILS] = lambda: truenas.TrueNasTool(truenas.DETAILS, nas().update_details)
         factories[truenas.JOB] = lambda: truenas.TrueNasTool(truenas.JOB, nas().job_status)
@@ -193,7 +216,9 @@ def load_checks() -> list[Check]:
     if tuner := load_hdhomerun():
         checks.append(HdHomerunProbe(tuner))
     if get_setting("TRUENAS_URL", ""):
-        checks.append(TrueNasProbe(load_truenas()))
+        nas = load_truenas()
+        checks.append(TrueNasProbe(nas))
+        checks.append(TrueNasVmsProbe(nas, *vm_scope()))
     if include_xmltv():
         xmltv = XMLTVFile(get_setting("XMLTV_PATH"))
         checks.append(GuideCheck("xmltv-file", xmltv, channels, min_days))

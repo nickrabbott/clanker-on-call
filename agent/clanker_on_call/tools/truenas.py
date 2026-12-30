@@ -9,6 +9,7 @@ from pydantic import Field, JsonValue
 from .registry import Arguments, ToolSpec
 
 
+VMS = ToolSpec("get_truenas_vms", "List monitored VM IDs, names and power states. Use expected_running to assess stopped guests. Running does not establish guest readiness.")
 HEALTH = ToolSpec("get_truenas_health", "Read TrueNAS system readiness, excluding pool and app health.")
 APPS = ToolSpec("get_truenas_apps", "List TrueNAS app states and installed versions. Stopped may be intentional.")
 UPDATES = ToolSpec("get_truenas_app_updates", "List app and image update flags and available catalog versions. No OS updates.")

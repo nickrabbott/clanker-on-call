@@ -5,6 +5,7 @@ const names: Record<string, string> = {
   'jellyfin-external': 'Jellyfin HTTPS',
   'jellyfin-guide': 'Jellyfin guide',
   export: 'Ubuntu export',
+  'truenas-vms': 'TrueNAS VMs',
   'ubuntu-mcp': 'Ubuntu MCP',
   'xmltv-file': 'XMLTV file',
   truenas: 'TrueNAS',

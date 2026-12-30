@@ -38,7 +38,8 @@ def test_deployment_transitions_and_independent_channels(tmp_path):
                                         auto=False, refresh=True, redeploy=True))
     initial, beta, upgrade, rollback = [call.args[0] for call in provider.send.await_args_list]
     assert initial.url == ORIGIN and initial.release_url.endswith("/tag/v1")
-    assert "Previous" not in initial.body and initial.body.count("Disabled") == 3
+    assert "Previous" not in initial.body and initial.body.count("Disabled") == 4
+    assert "VM startup · Disabled" in initial.body
     assert "Beta" in beta.body and "Previous" not in beta.body
     assert "Previous version · v1" in upgrade.body
     assert "Previous version · v2" in rollback.body

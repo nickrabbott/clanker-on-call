@@ -13,6 +13,7 @@ CHECKS = {
     "jellyfin": ("Jellyfin", "Check Jellyfin health and connectivity."),
     "jellyfin-guide": ("Jellyfin guide", "Compare XMLTV coverage with Jellyfin and check the last guide refresh."),
     "xmltv-file": ("XMLTV file", "Check the last Ubuntu export and the mounted guide file."),
+    "truenas-vms": ("TrueNAS VMs", "Check the VM power state and confirm whether downtime is intentional."),
     "ubuntu-mcp": ("Ubuntu MCP", "Check VM power, network connectivity and MCP authentication."),
     "export": ("Ubuntu export", "Check the export timer, last run and NFS mount."),
     "truenas": ("TrueNAS", "Check API connectivity and TLS identity."),
@@ -69,8 +70,11 @@ def incident_notice(incident: CheckIncident, event: str, opening, recovery, orig
 
 
 def investigation_notice(run_id, incident_id, report: dict, origin: str, refresh: str | None = None,
-                         redeploy: str | None = None) -> Notification:
+                         redeploy: str | None = None, vm_start: str | None = None) -> Notification:
     sections = []
+    if vm_start:
+        outcome = "unconfirmed" if vm_start == "reserved" else vm_start
+        sections.append(f"TrueNAS VM start · {outcome}. Monitoring verifies power state separately.")
     if redeploy:
         outcome = "unconfirmed" if redeploy == "reserved" else redeploy
         sections.append(f"Jellyfin redeploy · {outcome}. Check the incident timeline.")

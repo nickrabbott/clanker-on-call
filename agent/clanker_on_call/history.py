@@ -135,6 +135,7 @@ class History:
         check, label = {
             "refresh_jellyfin_guide": ("jellyfin-guide", "guide refresh"),
             "redeploy_jellyfin": ("jellyfin", "Jellyfin redeploy"),
+            "start_truenas_vm": ("truenas-vms", "TrueNAS VM start"),
         }[action]
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -150,11 +151,11 @@ class History:
             if db.execute("SELECT 1 FROM incident_events WHERE incident=? AND event='Jellyfin redeploy requires approval'",
                           (identifier,)).fetchone():
                 return "Human approval required"
-            if action == "redeploy_jellyfin" and incident_summary(row)["last_status"] != "failing":
+            if action in ("redeploy_jellyfin", "start_truenas_vm") and incident_summary(row)["last_status"] != "failing":
                 return "Human approval required for unknown health"
-            if db.execute("""SELECT 1 FROM verification WHERE incident=? OR started>?""",
-                          (identifier, now - 900)).fetchone():
-                return "Jellyfin action already attempted or cooling down"
+            if db.execute("""SELECT 1 FROM verification WHERE incident=? OR (started>? AND (action='start_truenas_vm')=?)""",
+                          (identifier, now - 900, action == "start_truenas_vm")).fetchone():
+                return "Remediation action already attempted or cooling down"
             db.execute("""INSERT INTO verification(incident,run_id,action,outcome,started,deadline,baseline)
                           VALUES(?,?,?,'unconfirmed',?,?,?)""",
                        (identifier, run_id, action, now, now + verification.WINDOW_SECONDS, row["summary"][:512]))
@@ -169,7 +170,8 @@ class History:
             row = db.execute("""UPDATE verification SET outcome=? WHERE incident=? AND run_id=?
                               RETURNING action""", (outcome, identifier, run_id)).fetchone()
             if row:
-                label = "guide refresh" if row["action"] == "refresh_jellyfin_guide" else "Jellyfin redeploy"
+                label = {"refresh_jellyfin_guide": "guide refresh", "redeploy_jellyfin": "Jellyfin redeploy",
+                         "start_truenas_vm": "TrueNAS VM start"}[row["action"]]
                 db.execute("""INSERT INTO incident_events(incident,at,event,detail) VALUES(?,?,?,?)""",
                            (identifier, time.time(), f"{label} {outcome}", f"Run {run_id}"))
 

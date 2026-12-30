@@ -252,7 +252,7 @@ token also permits writes over plain HTTP. Validate network isolation and
 credential scope before unattended use. Running on TrueNAS shares its failure
 domain, so complete NAS loss needs independent monitoring.
 
-Defer queues, historical retrieval, webhook servers and generic remediation executors
+Defer queues, webhook servers and generic remediation executors
 until a milestone needs them. SQLite under /data stores checks and reports.
 Store verified facts separately from model hypotheses and approved runbooks.
 
@@ -340,9 +340,8 @@ objects, connection details and credentials. The browser cannot edit settings.
 ### Service health
 
 Overview groups checks by operational owner. The previous `/services` path
-redirects to Overview. Ubuntu owns MCP connectivity and the scheduled TV
-guide export. TrueNAS owns API health and coverage of the XMLTV file on
-its shared storage. Jellyfin owns API health, external HTTPS and imported
+redirects to Overview. Ubuntu owns MCP connectivity and the scheduled TV guide export.
+TrueNAS owns API health, VM inventory and XMLTV coverage on shared storage. Jellyfin owns API health, external HTTPS and imported
 guide coverage. HDHomeRun owns tuner discovery. Only configured checks
 participate in aggregation.
 The overview counts individual checks. Schedules, history, policies and
@@ -351,5 +350,15 @@ incident IDs remain independent, so one outage may still open several incidents.
 A fresh failed availability probe (Jellyfin API, TrueNAS API or tuner discovery)
 takes precedence and displays Down. Other fresh failures display Degraded.
 With no confirmed failure, missing, overdue or inconclusive observations
-display Unknown. Healthy requires every configured child to pass. VM power state requires
-an independent TrueNAS observation, even when MCP is unreachable.
+display Unknown. Healthy requires every configured child to pass. The TrueNAS VM check
+filters each inventory by configured name before presenting evidence.
+Running expectations default to each guest’s autostart flag. An explicit
+list replaces this default. Only expected guests trigger power-state failures. VM
+discovery grants no write access and assumes no mapping to MCP hosts.
+
+An explicit VM startup allowlist enables a parameterless action for automatic
+VM incidents. The original and fresh inventories must identify the same single
+expected stopped guest by name and ID. The incident ledger reserves one attempt
+before submission. VM starts share a separate 15-minute cooldown. Recovery
+requires observing the original guest running. Guest services retain their own
+checks. Power cycling remains a manual operation.

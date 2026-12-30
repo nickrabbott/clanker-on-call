@@ -32,7 +32,7 @@ class GuideReads:
 
     names = frozenset({
         "get_jellyfin_external_health", "get_jellyfin_playback", "get_jellyfin_health", "get_jellyfin_guide_coverage", "get_jellyfin_refresh_status",
-        "get_hdhomerun_health", "get_truenas_health", "get_truenas_apps", "get_truenas_app_updates",
+        "get_hdhomerun_health", "get_truenas_vms", "get_truenas_health", "get_truenas_apps", "get_truenas_app_updates",
         "get_truenas_app_status", "get_truenas_app_update_details", "get_truenas_job_status",
         "get_xmltv_coverage", "get_export_status", "get_export_logs",
     })
@@ -41,7 +41,7 @@ class GuideReads:
         return PolicyDecision(tool_spec.name in self.names, "Outside guide diagnostics")
 
 
-class JellyfinPolicy(GuideReads):
+class RemediationPolicy(GuideReads):
     """Additional grant for one monitor investigation, never manual requests."""
 
     def __init__(self, run_id: str, resource: str):
@@ -53,6 +53,7 @@ class JellyfinPolicy(GuideReads):
             return super().evaluate(incident, tool_spec, arguments)
         allowed = (incident.source == "monitor" and incident.resource == self.resource
                    and (incident.resource, tool_spec.name) in {("jellyfin-guide", "refresh_jellyfin_guide"),
-                                                          ("jellyfin", "redeploy_jellyfin")}
+                                                          ("jellyfin", "redeploy_jellyfin"),
+                                                          ("truenas-vms", "start_truenas_vm")}
                    and str(incident.id) == self.run_id)
-        return PolicyDecision(allowed, "Outside authorized Jellyfin investigation")
+        return PolicyDecision(allowed, "Outside authorized monitor investigation")

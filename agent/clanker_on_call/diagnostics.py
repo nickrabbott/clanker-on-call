@@ -43,6 +43,8 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
     if name.startswith("get_truenas_"):
         service = "TrueNAS"
         if not data.get("error"):
+            if name == "get_truenas_vms":
+                return not data["missing"], f"{data['count']} VMs, {len(data['missing'])} missing"
             if name == "get_truenas_health":
                 return data["healthy"], data["state"]
             label = "apps with updates" if name == "get_truenas_app_updates" else "installed apps"

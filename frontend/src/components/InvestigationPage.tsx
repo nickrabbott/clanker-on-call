@@ -5,7 +5,7 @@ import { Badge, Stats } from './Common'
 
 function Evidence({ call, cited }: { call: Call; cited: boolean }) {
   const failed = call.error || call.read_failed
-  const action = call.tool === 'refresh_jellyfin_guide' || call.tool === 'redeploy_jellyfin'
+  const action = call.tool === 'refresh_jellyfin_guide' || call.tool === 'redeploy_jellyfin' || call.tool === 'start_truenas_vm'
   let state = cited ? 'cited' : 'read'
   if (failed) state = 'failed'
   if (action) state = String(call.evidence?.outcome || 'unconfirmed')
