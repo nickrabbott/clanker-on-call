@@ -32,6 +32,7 @@ MCP_HOST=$VM_IP
 MCP_PORT=$MCP_PORT
 HDHOMERUN_IP=$HDHOMERUN_IP
 XMLTV_MOUNT=$XMLTV_MOUNT
+HOST_DISKS=${HOST_DISKS:-/}
 SETTINGS_END
 if [[ ! -s "$CONFIG/token" ]]; then
   install -m 640 -g clanker-on-call-mcp /dev/null "$CONFIG/token"

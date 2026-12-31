@@ -8,6 +8,7 @@ const names: Record<string, string> = {
   'truenas-vms': 'TrueNAS VMs',
   'truenas-pools': 'TrueNAS pools',
   'ubuntu-mcp': 'Ubuntu MCP',
+  'ubuntu-host': 'Ubuntu host',
   'xmltv-file': 'XMLTV file',
   truenas: 'TrueNAS',
   hdhomerun: 'HDHomeRun',

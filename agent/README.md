@@ -81,6 +81,16 @@ report Unhealthy. A missing configured pool, no pools or an unrecognized state
 yields UNKNOWN. Results include name, state, health flag, percent used and the
 last scrub or resilver. Disk serials, paths and topology are excluded.
 
+Set `UBUNTU_HOST_METRICS=true` (`services.ubuntu.host_metrics`) to enable
+the `ubuntu-host` check and `get_ubuntu_host` once the VM runs an MCP server
+with the `host_status` tool. Upgrade the VM first; until then the check
+would report UNKNOWN. It fails when a measured disk is above
+`UBUNTU_DISK_MAX_USED_PERCENT` (default 90) or not mounted, available memory
+is below `UBUNTU_MEMORY_MIN_AVAILABLE_PERCENT` (default 10), systemd reports
+failed units, or the clock is not synchronized. A pending reboot is shown
+but does not fail. Measurements cover the fullest disk, available memory,
+load per CPU and uptime. Unrecognized fields make the check UNKNOWN.
+
 Set `PIHOLE_IP` to enable the `pihole` check and `get_pihole_dns`. It needs
 no credentials. The probe sends real DNS queries over UDP to port 53:
 `pi.hole`, which Pi-hole answers itself, proves FTL is serving, and

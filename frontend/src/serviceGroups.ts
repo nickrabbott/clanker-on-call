@@ -3,7 +3,7 @@ import type { Service } from './useSnapshot'
 
 // Grouping changes presentation only. Incidents and schedules keep the original check IDs.
 const groups = [
-  { id: 'ubuntu', title: 'Ubuntu', checks: ['ubuntu-mcp', 'export'] },
+  { id: 'ubuntu', title: 'Ubuntu', checks: ['ubuntu-mcp', 'ubuntu-host', 'export'] },
   {
     id: 'jellyfin',
     title: 'Jellyfin',
@@ -28,6 +28,7 @@ const labels = new Map([
   ['truenas-vms', 'Virtual machines'],
   ['truenas-pools', 'Storage pools'],
   ['ubuntu-mcp', 'MCP connectivity'],
+  ['ubuntu-host', 'Host health'],
   ['truenas', 'API health'],
   ['hdhomerun', 'Tuner discovery'],
   ['npm-proxy', 'Proxy TLS'],

@@ -336,6 +336,59 @@ class TrueNasVmsProbe:
         return not failures, detail or "No VMs discovered"
 
 
+class UbuntuHostProbe:
+    """Disk, memory, systemd units and clock sync on the VM. A pending reboot is shown, not failed."""
+
+    name = "ubuntu-host"
+
+    def __init__(self, client: UbuntuMcpClient, disk_max: float, memory_min: float):
+        self.client = client
+        self.disk_max = disk_max
+        self.memory_min = memory_min
+
+    def check(self) -> Reading:
+        host = self.client.host_status()
+        problems = []
+        measured = [disk for disk in host["disks"] if "used_percent" in disk]
+        for disk in host["disks"]:
+            if disk.get("error") == "not mounted":
+                problems.append(f"{disk['mount']} not mounted")
+            elif "used_percent" in disk and disk["used_percent"] > self.disk_max:
+                problems.append(f"{disk['mount']} {disk['used_percent']:g}% used")
+        memory = host["memory_available_percent"]
+        if memory is not None and memory < self.memory_min:
+            problems.append(f"memory {memory:g}% available")
+        if host["system_state"] == "degraded" or (host["failed_units"] or 0) > 0:
+            count = host["failed_units"]
+            problems.append(f"{count} failed units" if count else "systemd degraded")
+        if host["time_synchronized"] is False:
+            problems.append("clock not synchronized")
+        load = host["load"][0] / host["cpus"]
+        days = host["uptime_seconds"] / 86400
+        measurements = []
+        if measured:
+            fullest = max(measured, key=lambda disk: disk["used_percent"])
+            measurements.append(Measurement("disk_used", fullest["used_percent"], "%",
+                                            target=self.disk_max, direction="max"))
+        if memory is not None:
+            measurements.append(Measurement("memory_available", memory, "%",
+                                            target=self.memory_min, direction="min"))
+        measurements += [Measurement("load_per_cpu", round(load, 2), "count"),
+                         Measurement("uptime", round(days, 1), "d")]
+        if problems:
+            summary = "; ".join(problems)
+        else:
+            parts = [f"Up {days:.1f} d", f"load {load:.2f}/CPU"]
+            if memory is not None:
+                parts.append(f"memory {memory:g}% available")
+            if measured:
+                parts.append(f"fullest disk {fullest['mount']} {fullest['used_percent']:g}%")
+            summary = " · ".join(parts)
+        if host["reboot_required"]:
+            summary += " · reboot pending"
+        return Reading(not problems, summary, tuple(measurements), "Degraded" if problems else "Healthy")
+
+
 class UbuntuMcpProbe:
     name = "ubuntu-mcp"
 

@@ -370,7 +370,7 @@ objects, connection details and credentials. The browser cannot edit settings.
 ### Service health
 
 Overview groups checks by operational owner. The previous `/services` path
-redirects to Overview. Ubuntu owns MCP connectivity and the scheduled TV guide export.
+redirects to Overview. Ubuntu owns MCP connectivity, host health (disk, memory, systemd and clock) and the scheduled TV guide export.
 TrueNAS owns API health, VM inventory, ZFS pools and XMLTV coverage on shared storage. Jellyfin owns API health, external HTTPS and imported
 guide coverage. HDHomeRun owns tuner discovery. Nginx Proxy Manager owns
 its admin API and proxy handshake. Grafana and Loki each own their health

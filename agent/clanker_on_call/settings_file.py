@@ -82,6 +82,9 @@ SECTIONS: dict[str, dict[str, tuple[str, str]]] = {
         "maintenance_url": ("UBUNTU_MAINTENANCE_URL", "str"),
         "maintenance_token": ("UBUNTU_MAINTENANCE_TOKEN", "secret"),
         "maintenance_ca_path": ("UBUNTU_MAINTENANCE_CA_PATH", "str"),
+        "host_metrics": ("UBUNTU_HOST_METRICS", "bool"),
+        "disk_max_used_percent": ("UBUNTU_DISK_MAX_USED_PERCENT", "float"),
+        "memory_min_available_percent": ("UBUNTU_MEMORY_MIN_AVAILABLE_PERCENT", "float"),
     },
     "services.truenas": {
         "url": ("TRUENAS_URL", "str"),

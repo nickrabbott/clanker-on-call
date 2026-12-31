@@ -30,6 +30,24 @@ class XmltvCoverageTool:
 
 
 @dataclass
+class UbuntuHostTool:
+    client: UbuntuMcpClient
+    spec = ToolSpec(
+        "get_ubuntu_host",
+        "Read Ubuntu VM uptime, load, memory, swap, fixed local disk usage, systemd state with failed unit "
+        "count, pending reboot and clock sync. Network mounts are never measured. Null means unknown.",
+    )
+
+    async def execute(self, arguments: Arguments) -> JsonValue:
+        try:
+            return await asyncio.to_thread(self.client.host_status)
+        except McpReadError as error:
+            return {"error": str(error), "code": "mcp_read"}
+        except ValueError:
+            return {"error": "Unrecognized host status", "code": "host_invalid"}
+
+
+@dataclass
 class XmltvStatus:
     client: UbuntuMcpClient
     spec = ToolSpec("get_export_status", "Inspect Ubuntu export, timer and NFS mount state.")

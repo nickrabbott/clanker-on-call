@@ -27,6 +27,10 @@ LABELS = {
     "percent_blocked": "queries blocked",
     "list_domains": "blocklist domains",
     "gravity_age": "blocklist age",
+    "disk_used": "fullest disk",
+    "memory_available": "memory available",
+    "load_per_cpu": "load per CPU",
+    "uptime": "uptime",
 }
 
 

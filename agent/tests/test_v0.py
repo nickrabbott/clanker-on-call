@@ -187,7 +187,7 @@ def test_real_catalog_uses_local_guide_and_no_writes(monkeypatch, tmp_path):
                         "GRAFANA_URL": "http://192.0.2.7:3000", "LOKI_URL": "http://192.0.2.7:3100",
                         "CLOUDFLARE_ACCOUNT_ID": "0" * 32, "CLOUDFLARE_TUNNEL_ID": "00000000-0000-0000-0000-000000000000",
                         "CLOUDFLARE_API_TOKEN": "fake",
-                        "PIHOLE_IP": "192.0.2.53", "PIHOLE_API_VERSION": "5", "CALIBRE_WEB_URL": "http://192.0.2.9:8083",
+                        "PIHOLE_IP": "192.0.2.53", "PIHOLE_API_VERSION": "5", "UBUNTU_HOST_METRICS": "true", "CALIBRE_WEB_URL": "http://192.0.2.9:8083",
                         "JELLYFIN_API_HOST": "unused", "JELLYFIN_API_KEY": "test",
                         "JELLYFIN_EXTERNAL_URL": "https://proxy.invalid",
                         "VM_MCP_URL": "http://unused", "VM_MCP_TOKEN": "test",

@@ -131,6 +131,9 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
         if last.get("Status") in ("Failed", "Aborted", "Cancelled"):
             return False, "Task readable, last refresh unsuccessful"
         return True, "Authenticated task read"
+    if name == "get_ubuntu_host":
+        state = data.get("system_state") or "unknown"
+        return state == "running", f"systemd {state}, {data.get('failed_units')} failed units"
     if name == "get_export_status":
         if not {"active_state", "result", "timer_active", "share_mounted", "exit_code", "last_finished"} <= data.keys():
             return False, "Incomplete MCP status"

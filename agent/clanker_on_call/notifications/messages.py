@@ -17,6 +17,7 @@ CHECKS = {
     "xmltv-file": ("XMLTV file", "Check the last Ubuntu export and the mounted guide file."),
     "truenas-pools": ("TrueNAS pools", "Check pool status, failed or removed disks, resilver progress and free space."),
     "truenas-vms": ("TrueNAS VMs", "Check the VM power state and confirm whether downtime is intentional."),
+    "ubuntu-host": ("Ubuntu host", "Check disk space, memory, failed systemd units and time sync on the VM."),
     "ubuntu-mcp": ("Ubuntu MCP", "Check VM power, network connectivity and MCP authentication."),
     "export": ("Ubuntu export", "Check the export timer, last run and NFS mount."),
     "truenas": ("TrueNAS", "Check API connectivity and TLS identity."),

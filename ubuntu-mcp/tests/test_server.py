@@ -117,8 +117,76 @@ def test_over_http(system):
                         return {t.name for t in tools.tools}, result.content[0].text
 
         names, text = asyncio.run(call())
-        assert names == {"tvguide_export_status", "tvguide_export_logs", "tvguide_rerun_export"}
+        assert names == {"tvguide_export_status", "tvguide_export_logs", "tvguide_rerun_export", "host_status"}
         assert text == "Export started."
     finally:
         web.should_exit = True
         thread.join()
+
+
+MOUNTINFO = """\
+22 1 8:2 / / rw,relatime shared:1 - ext4 /dev/sda2 rw
+40 22 0:50 / /mnt/xmltv rw,relatime shared:9 - nfs4 nas:/xmltv rw
+41 22 8:3 / /srv/data rw,relatime - xfs /dev/sdb1 rw
+"""
+MEMINFO = """\
+MemTotal:        8000000 kB
+MemFree:          500000 kB
+MemAvailable:    2000000 kB
+SwapTotal:       1000000 kB
+SwapFree:         750000 kB
+"""
+
+
+@pytest.fixture
+def host(tmp_path, monkeypatch):
+    """Fake /proc, statvfs and systemd queries. Network mounts must never be statted."""
+    (tmp_path / "self").mkdir()
+    (tmp_path / "self/mountinfo").write_text(MOUNTINFO)
+    (tmp_path / "meminfo").write_text(MEMINFO)
+    (tmp_path / "uptime").write_text("90061.52 170000.00\n")
+    (tmp_path / "loadavg").write_text("0.50 0.75 1.00 2/300 4000\n")
+    monkeypatch.setattr(server, "PROC", tmp_path)
+    monkeypatch.setattr(server, "REBOOT_FLAG", tmp_path / "reboot-required")
+    monkeypatch.setattr(server, "HOST_DISKS", ("/", "/mnt/xmltv", "/srv/data", "/missing"))
+    monkeypatch.setattr(server.os, "cpu_count", lambda: 4)
+    statted = []
+
+    class Stats:
+        f_frsize, f_blocks, f_bfree, f_bavail = 4096, 1000, 400, 300
+
+    def statvfs(path):
+        statted.append(path)
+        return Stats()
+
+    monkeypatch.setattr(server.os, "statvfs", statvfs)
+    answers = {"is-system-running": "degraded", "list-units": "a.service loaded failed failed A\n",
+               "show": "yes"}
+    monkeypatch.setattr(server, "query", lambda command: answers[command[1]])
+    return statted, answers
+
+
+def test_host_status_reads_fixed_sources(host):
+    statted, _ = host
+    status = server.host_status()
+    assert status["uptime_seconds"] == 90062
+    assert status["load"] == [0.5, 0.75, 1.0] and status["cpus"] == 4
+    assert status["memory_available_percent"] == 25.0 and status["swap_used_percent"] == 25.0
+    assert status["disks"] == [
+        {"mount": "/", "used_percent": 66.7, "available_gb": 0.0},
+        {"mount": "/mnt/xmltv", "error": "network filesystem not measured"},
+        {"mount": "/srv/data", "used_percent": 66.7, "available_gb": 0.0},
+        {"mount": "/missing", "error": "not mounted"},
+    ]
+    assert statted == ["/", "/srv/data"]
+    assert status["system_state"] == "degraded" and status["failed_units"] == 1
+    assert status["reboot_required"] is False and status["time_synchronized"] is True
+
+
+def test_host_status_keeps_unknowns_null(host, tmp_path):
+    _, answers = host
+    answers.update({"is-system-running": "something-new", "list-units": None, "show": ""})
+    (tmp_path / "reboot-required").write_text("*** System restart required ***\n")
+    status = server.host_status()
+    assert status["system_state"] is None and status["failed_units"] is None
+    assert status["time_synchronized"] is None and status["reboot_required"] is True

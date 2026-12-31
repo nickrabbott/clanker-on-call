@@ -21,6 +21,13 @@ from starlette.responses import PlainTextResponse
 SERVICE = "tvguide.service"
 TIMER = "tvguide.timer"
 MOUNT = os.environ.get("XMLTV_MOUNT", "/mnt/xmltv")
+# Local filesystems to measure, fixed by the installer. Never taken from the client.
+HOST_DISKS = tuple(path for path in os.environ.get("HOST_DISKS", "/").split(",") if path.startswith("/"))
+# Statting a hard network mount blocks while its server is down, so these are never measured.
+NETWORK_FS = {"nfs", "nfs4", "cifs", "smb3", "smbfs", "fuse.sshfs", "9p", "ceph", "glusterfs"}
+PROC = Path("/proc")
+REBOOT_FLAG = Path("/var/run/reboot-required")
+SYSTEM_STATES = {"initializing", "starting", "running", "degraded", "maintenance", "stopping", "offline"}
 COOLDOWN_SECONDS = 15 * 60
 MAX_LOG_LINES = 200
 # Must match deploy/clanker-on-call-mcp.sudoers exactly.
@@ -54,6 +61,52 @@ def share_mounted():
     return any(line.split()[4] == MOUNT for line in lines)
 
 
+def query(command):
+    """Run a fixed read-only command and return its output whatever the exit code."""
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return result.stdout.strip()
+
+
+def mount_types():
+    """Map each mount point to its filesystem type from the mount table."""
+    table = {}
+    for line in (PROC / "self/mountinfo").read_text().splitlines():
+        fields = line.split()
+        if "-" in fields:
+            table[fields[4]] = fields[fields.index("-") + 1]
+    return table
+
+
+def meminfo():
+    values = {}
+    for line in (PROC / "meminfo").read_text().splitlines():
+        name, _, rest = line.partition(":")
+        parts = rest.split()
+        if parts and parts[0].isdigit():
+            values[name] = int(parts[0]) * 1024
+    return values
+
+
+def disk(path, table):
+    fstype = table.get(path)
+    if fstype is None:
+        return {"mount": path, "error": "not mounted"}
+    if fstype in NETWORK_FS:
+        return {"mount": path, "error": "network filesystem not measured"}
+    stats = os.statvfs(path)
+    available = stats.f_bavail * stats.f_frsize
+    used = (stats.f_blocks - stats.f_bfree) * stats.f_frsize
+    usable = used + available
+    return {
+        "mount": path,
+        "used_percent": round(used / usable * 100, 1) if usable else 0.0,
+        "available_gb": round(available / 1e9, 1),
+    }
+
+
 def redact(text):
     return re.sub(r"(DeviceAuth\W+)[\w%+/=.~-]+", r"\1<redacted>", text, flags=re.I)
 
@@ -85,6 +138,38 @@ def tvguide_export_status() -> dict:
         "timer_enabled": timer["UnitFileState"] == "enabled",
         "next_run": timer["NextElapseUSecRealtime"],
         "share_mounted": share_mounted(),
+    }
+
+
+@mcp.tool()
+def host_status() -> dict:
+    """Report VM uptime, load, memory, swap, local disk usage and systemd health.
+
+    Disks are a fixed list of local mounts. Network filesystems are never
+    statted. system_state is systemd's overall state: "degraded" means at
+    least one unit failed. Values that cannot be read are null.
+    """
+    uptime = float((PROC / "uptime").read_text().split()[0])
+    loads = [float(value) for value in (PROC / "loadavg").read_text().split()[:3]]
+    memory = meminfo()
+    total, available = memory.get("MemTotal", 0), memory.get("MemAvailable", 0)
+    swap_total, swap_free = memory.get("SwapTotal", 0), memory.get("SwapFree", 0)
+    table = mount_types()
+    state = query(["systemctl", "is-system-running"])
+    failed = query(["systemctl", "list-units", "--state=failed", "--no-legend", "--plain"])
+    synced = query(["timedatectl", "show", "--property=NTPSynchronized", "--value"])
+    return {
+        "uptime_seconds": round(uptime),
+        "load": loads,
+        "cpus": os.cpu_count() or 1,
+        "memory_total_gb": round(total / 1e9, 1),
+        "memory_available_percent": round(available / total * 100, 1) if total else None,
+        "swap_used_percent": round((swap_total - swap_free) / swap_total * 100, 1) if swap_total else 0.0,
+        "disks": [disk(path, table) for path in HOST_DISKS],
+        "system_state": state if state in SYSTEM_STATES else None,
+        "failed_units": None if failed is None else len([line for line in failed.splitlines() if line.strip()]),
+        "reboot_required": REBOOT_FLAG.exists(),
+        "time_synchronized": {"yes": True, "no": False}.get(synced),
     }
 
 

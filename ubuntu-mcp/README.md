@@ -1,13 +1,19 @@
 # Ubuntu MCP server
 
-The server exposes three operations to anyone holding its bearer token.
-The MCP client in Clanker on Call permits only the two diagnostic reads.
+The server exposes four operations to anyone holding its bearer token.
+The MCP client in Clanker on Call permits only the three diagnostic reads.
 
 | Tool | Effect |
 |---|---|
 | `tvguide_export_status` | Last run, timer state, whether the NFS share is mounted |
 | `tvguide_export_logs` | Up to 200 recent log lines, with `DeviceAuth` redacted |
 | `tvguide_rerun_export` | Starts `tvguide.service`, at most once every 15 minutes |
+| `host_status` | Uptime, load, memory, swap, local disk usage, systemd state and failed unit count, pending reboot, clock sync |
+
+`host_status` reads `/proc`, `statvfs` and three fixed read-only `systemctl` and
+`timedatectl` queries. It measures only the mounts listed in `HOST_DISKS`
+(comma-separated, default `/`), set at install time, and never stats network
+filesystems, because a hard NFS mount blocks while the NAS is down.
 
 It listens at `http://<VM_IP>:<MCP_PORT>/mcp` and needs a bearer token. Traffic is
 plain HTTP, so keep it on a trusted LAN and never forward the port.
@@ -28,6 +34,8 @@ VM_IP=192.0.2.10
 NAS_IP=192.0.2.11
 HDHOMERUN_IP=192.0.2.12
 MCP_PORT=8765
+# Optional local mounts for host_status, comma-separated. Default /.
+# HOST_DISKS=/,/srv
 XMLTV_MOUNT=/mnt/xmltv
 ```
 

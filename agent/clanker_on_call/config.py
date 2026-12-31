@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, PositiveInt
 
 from clanker_on_call.monitoring.checks.export import ExportCheck
 from clanker_on_call.monitoring.checks.guide import GuideCheck
-from clanker_on_call.monitoring.checks.health import CalibreWebProbe, CloudflaredProbe, GrafanaProbe, HdHomerunProbe, JellyfinProbe, LokiProbe, NpmAdminProbe, PiholeBlockingProbe, PiholeDnsProbe, NpmProxyProbe, TrueNasPoolsProbe, TrueNasProbe, UbuntuMcpProbe, TrueNasVmsProbe
+from clanker_on_call.monitoring.checks.health import CalibreWebProbe, CloudflaredProbe, GrafanaProbe, HdHomerunProbe, JellyfinProbe, LokiProbe, NpmAdminProbe, PiholeBlockingProbe, PiholeDnsProbe, NpmProxyProbe, TrueNasPoolsProbe, TrueNasProbe, UbuntuHostProbe, UbuntuMcpProbe, TrueNasVmsProbe
 from clanker_on_call.monitoring.checks.runner import Check
 from clanker_on_call.monitoring.scheduler import Schedule
 from clanker_on_call.settings_file import SettingsFileError, file_settings
@@ -40,12 +40,12 @@ from clanker_on_call.tools.homelab import CalibreWebHealthTool, CloudflaredReady
 from clanker_on_call.tools.observability import GrafanaHealthTool, LokiReadyTool
 from clanker_on_call.tools.pihole import PiholeDnsTool, PiholeStatsTool
 from clanker_on_call.tools.registry import Registry, Tool, ToolSpec
-from clanker_on_call.tools.xmltv import ExportLogsTool, XmltvCoverageTool, XmltvStatus
+from clanker_on_call.tools.xmltv import ExportLogsTool, UbuntuHostTool, XmltvCoverageTool, XmltvStatus
 
 
 DEFAULT_DAILY_RUNS = "20"
 CONFIRMATION_SECONDS = {
-    "ubuntu-mcp": 30, "truenas-vms": 30,
+    "ubuntu-mcp": 30, "ubuntu-host": 60, "truenas-vms": 30,
     "jellyfin": 15, "jellyfin-external": 15, "truenas": 30, "truenas-pools": 60, "hdhomerun": 15, "npm-admin": 30, "npm-proxy": 15, "grafana": 30, "loki": 30, "cloudflared": 15, "calibre-web": 30, "pihole": 15, "pihole-blocking": 60, "export": 30, "xmltv-file": 60, "jellyfin-guide": 60,
 }
 
@@ -276,6 +276,25 @@ def load_npm() -> NpmClient | None:
                      _port("NPM_TLS_PORT", "443"), days)
 
 
+def host_metrics() -> tuple[float, float] | None:
+    """Opt-in until the VM runs an MCP server with host_status. Returns disk and memory thresholds."""
+    enabled = get_setting("UBUNTU_HOST_METRICS", "false").lower()
+    if enabled not in ("true", "false"):
+        raise SettingError("UBUNTU_HOST_METRICS must be true or false")
+    if enabled == "false":
+        return None
+    limits = []
+    for name, default in (("UBUNTU_DISK_MAX_USED_PERCENT", "90"), ("UBUNTU_MEMORY_MIN_AVAILABLE_PERCENT", "10")):
+        try:
+            value = float(get_setting(name, default))
+        except ValueError:
+            value = -1
+        if not 0 < value < 100:
+            raise SettingError(f"{name} must be between 0 and 100")
+        limits.append(value)
+    return limits[0], limits[1]
+
+
 def load_vm() -> UbuntuMcpClient:
     return UbuntuMcpClient(get_setting("VM_MCP_URL"), get_setting("VM_MCP_TOKEN"))
 
@@ -306,6 +325,8 @@ def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
         JellyfinRefreshStatusTool.spec: lambda: JellyfinRefreshStatusTool(jellyfin()),
         XmltvStatus.spec: lambda: XmltvStatus(vm()),
     }
+    if host_metrics():
+        factories[UbuntuHostTool.spec] = lambda: UbuntuHostTool(vm())
     if origin := https_origin("JELLYFIN_EXTERNAL_URL"):
         factories[JellyfinExternalHealthTool.spec] = lambda: JellyfinExternalHealthTool(JellyfinExternal(origin))
     if get_setting("TRUENAS_URL", ""):
@@ -371,6 +392,10 @@ def load_checks() -> list[Check]:
     vm = load_vm()
     checks = [
         UbuntuMcpProbe(vm),
+    ]
+    if limits := host_metrics():
+        checks.append(UbuntuHostProbe(vm, *limits))
+    checks += [
         JellyfinProbe(jellyfin),
         ExportCheck("export", vm),
     ]

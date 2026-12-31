@@ -36,7 +36,7 @@ class GuideReads:
         "get_grafana_health", "get_loki_health", "get_cloudflared_health", "get_calibre_web_health",
         "get_pihole_dns", "get_pihole_stats", "get_truenas_vms", "get_truenas_pools", "get_truenas_health", "get_truenas_apps", "get_truenas_app_updates",
         "get_truenas_app_status", "get_truenas_app_update_details", "get_truenas_job_status",
-        "get_xmltv_coverage", "get_export_status", "get_export_logs",
+        "get_xmltv_coverage", "get_export_status", "get_export_logs", "get_ubuntu_host",
     })
 
     def evaluate(self, incident: Incident, tool_spec: ToolSpec, arguments: Arguments) -> PolicyDecision:

@@ -89,6 +89,9 @@
 # mcp_token = { file = "vm_mcp_token" }
 # maintenance_url = "https://192.0.2.10:8766"
 # maintenance_token = { file = "ubuntu_maintenance_token" }
+# host_metrics = false          # enable after the VM's MCP server has host_status
+# disk_max_used_percent = 90
+# memory_min_available_percent = 10
 
 [services.truenas]
 # url = "https://192.0.2.20"

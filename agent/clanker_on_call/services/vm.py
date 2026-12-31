@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import math
 
 import httpx2
 from mcp import ClientSession, types
@@ -25,14 +26,78 @@ def _transport_error(error: Exception) -> McpReadError:
     return McpReadError("MCP initialization or read failed")
 
 
+SYSTEM_STATES = {"initializing", "starting", "running", "degraded", "maintenance", "stopping", "offline"}
+
+
+def _number(value) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+        raise ValueError("Invalid host metric")
+    return float(value)
+
+
+def _optional(value, kinds):
+    if value is None:
+        return None
+    if isinstance(value, bool) and bool not in kinds:
+        raise ValueError("Invalid host metric")
+    if not isinstance(value, kinds):
+        raise ValueError("Invalid host metric")
+    return value
+
+
+def parse_host(data) -> dict:
+    """Validate host_status from the VM. Keep only known fields. Raise ValueError on anything else."""
+    if not isinstance(data, dict):
+        raise ValueError("Invalid host status")
+    load = data.get("load")
+    if not isinstance(load, list) or len(load) != 3:
+        raise ValueError("Invalid host load")
+    cpus = data.get("cpus")
+    if type(cpus) is not int or not 0 < cpus <= 4096:
+        raise ValueError("Invalid CPU count")
+    disks = []
+    raw_disks = data.get("disks")
+    if not isinstance(raw_disks, list) or len(raw_disks) > 32:
+        raise ValueError("Invalid disk list")
+    for item in raw_disks:
+        if not isinstance(item, dict) or not isinstance(item.get("mount"), str) or not item["mount"].startswith("/") \
+                or len(item["mount"]) > 256:
+            raise ValueError("Invalid disk entry")
+        if "used_percent" in item:
+            disks.append({"mount": item["mount"], "used_percent": _number(item["used_percent"])})
+        elif item.get("error") in ("not mounted", "network filesystem not measured"):
+            disks.append({"mount": item["mount"], "error": item["error"]})
+        else:
+            raise ValueError("Invalid disk entry")
+    memory = data.get("memory_available_percent")
+    state = data.get("system_state")
+    failed = _optional(data.get("failed_units"), (int,))
+    if state is not None and state not in SYSTEM_STATES:
+        raise ValueError("Invalid system state")
+    if not isinstance(data.get("reboot_required"), bool):
+        raise ValueError("Invalid reboot flag")
+    return {
+        "uptime_seconds": _number(data.get("uptime_seconds")),
+        "load": [_number(value) for value in load],
+        "cpus": cpus,
+        "memory_available_percent": None if memory is None else _number(memory),
+        "swap_used_percent": _number(data.get("swap_used_percent")),
+        "disks": disks,
+        "system_state": state,
+        "failed_units": failed,
+        "reboot_required": data["reboot_required"],
+        "time_synchronized": _optional(data.get("time_synchronized"), (bool,)),
+    }
+
+
 class UbuntuMcpClient:
     def __init__(self, url: str, token: str):
         self.url = url
         self.token = token
 
     async def read(self, name: str) -> str:
-        if name not in {"tvguide_export_status", "tvguide_export_logs"}:
-            raise PermissionError("Only export diagnostics are available")
+        if name not in {"tvguide_export_status", "tvguide_export_logs", "host_status"}:
+            raise PermissionError("Only export and host diagnostics are available")
         try:
             return await self._request(name)
         except Exception as error:
@@ -57,7 +122,7 @@ class UbuntuMcpClient:
                         result = await session.call_tool(name, {})
         if not isinstance(result, types.CallToolResult) or result.is_error:
             raise RuntimeError("MCP read failed")
-        if name == "tvguide_export_status" and result.structured_content is not None:
+        if name in ("tvguide_export_status", "host_status") and result.structured_content is not None:
             return json.dumps(result.structured_content)
         if len(result.content) == 1 and isinstance(result.content[0], types.TextContent):
             return result.content[0].text
@@ -69,3 +134,6 @@ class UbuntuMcpClient:
 
     def export_status(self) -> dict:
         return json.loads(self.call_tool("tvguide_export_status"))
+
+    def host_status(self) -> dict:
+        return parse_host(json.loads(self.call_tool("host_status")))
