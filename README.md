@@ -21,7 +21,16 @@ compares the imported listings with the source file.
 
 </details>
 
-Screenshots use illustrative data. [Dashboard development guide](frontend/README.md)
+<details>
+<summary>See an incident alert and its recovery in Slack</summary>
+
+![Slack alert opening an incident for the proxy with its response time](docs/screenshots/slack-incident-open.png)
+
+![Slack recovery notice with readings at opening and recovery](docs/screenshots/slack-incident-resolved.png)
+
+</details>
+
+Dashboard screenshots use illustrative data. [Dashboard development guide](frontend/README.md)
 
 ## TV guide pipeline
 
