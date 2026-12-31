@@ -127,6 +127,85 @@ class TrueNasProbe:
         return result["healthy"], result["state"]
 
 
+def pool_condition(pools) -> str:
+    states = {pool["status"] for pool in pools}
+    if states - {"ONLINE", "DEGRADED"}:
+        return "Unhealthy"
+    if "DEGRADED" in states or not all(pool["healthy"] for pool in pools):
+        return "Degraded"
+    return "Healthy"
+
+
+def scan_phrase(pool) -> str | None:
+    """Describe the last scrub or resilver in words. None when TrueNAS reported no usable scan."""
+    scan = pool.get("scan")
+    if not scan:
+        return None
+    kind = scan["function"].lower()
+    if scan["state"] == "SCANNING":
+        return "resilvering" if kind == "resilver" else "scrub running"
+    if scan["state"] == "CANCELED":
+        return f"last {kind} canceled"
+    if scan["errors"]:
+        return f"last {kind} found {scan['errors']} errors"
+    return f"last {kind} clean"
+
+
+def pool_line(pool, state: str | None = None) -> str:
+    parts = [pool["name"] + (f" {state}" if state else "")]
+    if pool["used_percent"] is not None:
+        parts.append(f"{pool['used_percent']:g}% used")
+    if phrase := scan_phrase(pool):
+        parts.append(phrase)
+    return " · ".join(parts)
+
+
+class TrueNasPoolsProbe:
+    """ZFS pool state, TrueNAS health flag and capacity. A degraded pool fails."""
+
+    name = "truenas-pools"
+
+    def __init__(self, client, names: frozenset[str] | None, max_used: float):
+        self.client = client
+        self.names = names
+        self.max_used = max_used
+
+    def check(self) -> Reading:
+        result = self.client.pools(self.names)
+        if "error" in result:
+            raise RuntimeError(result["error"])
+        if result["missing"]:
+            raise RuntimeError("Configured pool missing")
+        pools = result["pools"]
+        if not pools:
+            raise RuntimeError("No pools discovered")
+        problems = []
+        for pool in pools:
+            used = pool["used_percent"]
+            if pool["status"] != "ONLINE":
+                problems.append(pool_line(pool, pool["status"]))
+            elif not pool["healthy"]:
+                problems.append(pool_line(pool, "unhealthy"))
+            elif used is not None and used > self.max_used:
+                problems.append(pool_line(pool, "over limit"))
+        usage = [pool["used_percent"] for pool in pools if pool["used_percent"] is not None]
+        measurements = ()
+        if usage:
+            fullest = max(usage)
+            measurements = (Measurement("pool_used", fullest, "%", target=self.max_used, direction="max"),)
+        limit = f"limit {self.max_used:g}%"
+        if problems:
+            summary = "; ".join(problems) + f" · {limit}"
+        elif len(pools) <= 3:
+            # Few pools fit on a card. Describe each one.
+            summary = "; ".join(pool_line(pool) for pool in pools) + f" · {limit}"
+        elif usage:
+            summary = f"{len(pools)} pools ONLINE · fullest {max(usage):g}% used · {limit}"
+        else:
+            summary = f"{len(pools)} pools ONLINE · usage unavailable"
+        return Reading(not problems, summary, measurements, pool_condition(pools))
+
+
 def vm_detail(guest):
     return f"{guest['name']} {guest['state']} (ID {guest['id']})"
 

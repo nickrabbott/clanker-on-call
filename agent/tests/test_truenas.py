@@ -282,3 +282,108 @@ def test_upgrade_pins_catalog_and_target(peer):
     request = b"".join(call.args[0] for call in peer.sendall.call_args_list)
     assert request.startswith(b"POST /api/v2.0/app/upgrade HTTP/")
     assert json.loads(request.split(b"\r\n\r\n")[1]) == {"app_name": "jellyfin", "options": {"app_version": "1.2.3"}}
+
+
+def pool_row(name, status="ONLINE", healthy=True, size=1000, allocated=500, scan=None):
+    return {"id": 1, "name": name, "guid": "private-guid", "path": "/mnt/private", "status": status,
+            "healthy": healthy, "size": size, "allocated": allocated, "free": None if size is None else size - allocated,
+            "topology": {"data": [{"disk": "private-serial"}]},
+            "scan": scan or {"function": "SCRUB", "state": "FINISHED", "errors": 0, "end_time": "private"}}
+
+
+def pool_probe(monkeypatch, names="*", ceiling="90"):
+    from clanker_on_call.config import pool_scope
+    from clanker_on_call.monitoring.checks.health import TrueNasPoolsProbe
+
+    monkeypatch.setenv("TRUENAS_POOL_NAMES", names)
+    monkeypatch.setenv("TRUENAS_POOL_MAX_USED_PERCENT", ceiling)
+    return TrueNasPoolsProbe(load_truenas(), *pool_scope())
+
+
+@pytest.mark.parametrize("rows, names, status, condition, summary", [
+    ([pool_row("tank"), pool_row("backup", allocated=612)], "*", Status.OK, "Healthy",
+     "tank · 50% used · last scrub clean; backup · 61.2% used · last scrub clean · limit 90%"),
+    ([pool_row("tank", "DEGRADED", healthy=False)], "*", Status.FAILING, "Degraded",
+     "tank DEGRADED · 50% used · last scrub clean · limit 90%"),
+    ([pool_row("tank", healthy=False)], "*", Status.FAILING, "Degraded",
+     "tank unhealthy · 50% used · last scrub clean · limit 90%"),
+    ([pool_row("tank", "FAULTED", healthy=False), pool_row("backup", "DEGRADED", healthy=False)], "*",
+     Status.FAILING, "Unhealthy",
+     "tank FAULTED · 50% used · last scrub clean; backup DEGRADED · 50% used · last scrub clean · limit 90%"),
+    ([pool_row("tank", allocated=950)], "*", Status.FAILING, "Healthy",
+     "tank over limit · 95% used · last scrub clean · limit 90%"),
+    ([pool_row("tank", "OFFLINE", healthy=False, size=None, allocated=None)], "*", Status.FAILING, "Unhealthy",
+     "tank OFFLINE · last scrub clean · limit 90%"),
+    ([pool_row("tank"), pool_row("scratch", "FAULTED", healthy=False)], "tank", Status.OK, "Healthy",
+     "tank · 50% used · last scrub clean · limit 90%"),
+    ([pool_row("tank")], "tank,missing", Status.UNKNOWN, None, None),
+    ([], "*", Status.UNKNOWN, None, None),
+    ([pool_row("tank", "SUSPENDED")], "*", Status.UNKNOWN, None, None),
+    ([pool_row("tank", healthy="yes")], "*", Status.UNKNOWN, None, None),
+    ([pool_row("tank"), pool_row("tank")], "*", Status.UNKNOWN, None, None),
+])
+def test_pool_monitoring(peer, monkeypatch, rows, names, status, condition, summary):
+    probe = pool_probe(monkeypatch, names)
+    reply(peer, rows)
+    result = run_check(probe)
+    assert result.status is status
+    assert result.condition == condition
+    if summary:
+        assert result.summary == summary
+    assert peer.sendall.call_args.args[0].startswith(b"GET /api/v2.0/pool ")
+    assert "private" not in repr(result)
+
+
+def test_pool_usage_measurement_and_ceiling(peer, monkeypatch):
+    reply(peer, [pool_row("tank", allocated=850), pool_row("backup", allocated=200)])
+    result = run_check(pool_probe(monkeypatch, ceiling="80"))
+    assert result.status is Status.FAILING and result.summary == "tank over limit · 85% used · last scrub clean · limit 80%"
+    (used,) = result.measurements
+    assert (used.key, used.value, used.unit, used.target, used.direction) == ("pool_used", 85, "%", 80, "max")
+    assert used.meets_target() is False
+    reply(peer, [pool_row("tank", size=None, allocated=None)])
+    unsized = run_check(pool_probe(monkeypatch))
+    assert unsized.status is Status.OK and unsized.measurements == ()
+    assert unsized.summary == "tank · last scrub clean · limit 90%"
+
+
+def test_pool_tool_returns_only_selected_fields(peer, monkeypatch):
+    monkeypatch.setenv("TRUENAS_POOL_NAMES", "tank")
+    reply(peer, [pool_row("tank", scan={"function": "RESILVER", "state": "SCANNING", "errors": 2}),
+                 pool_row("scratch")])
+    data = read_tool("get_truenas_pools").data
+    assert data == {"pools": [{"name": "tank", "status": "ONLINE", "healthy": True, "used_percent": 50.0,
+                               "scan": {"function": "RESILVER", "state": "SCANNING", "errors": 2}}],
+                    "count": 1, "missing": []}
+
+
+@pytest.mark.parametrize("names, ceiling", [("tank,", "90"), ("*,tank", "90"), ("tank", "0"),
+                                            ("tank", "101"), ("tank", "nan"), ("tank", "full")])
+def test_invalid_pool_scope(peer, monkeypatch, names, ceiling):
+    from clanker_on_call.config import SettingError, pool_scope
+
+    monkeypatch.setenv("TRUENAS_POOL_NAMES", names)
+    monkeypatch.setenv("TRUENAS_POOL_MAX_USED_PERCENT", ceiling)
+    with pytest.raises(SettingError):
+        pool_scope()
+    peer.sendall.assert_not_called()
+
+
+@pytest.mark.parametrize("scan, phrase", [
+    ({"function": "SCRUB", "state": "FINISHED", "errors": 0}, "last scrub clean"),
+    ({"function": "SCRUB", "state": "FINISHED", "errors": 3}, "last scrub found 3 errors"),
+    ({"function": "SCRUB", "state": "SCANNING", "errors": 0}, "scrub running"),
+    ({"function": "RESILVER", "state": "SCANNING", "errors": 0}, "resilvering"),
+    ({"function": "SCRUB", "state": "CANCELED", "errors": 0}, "last scrub canceled"),
+    ({"function": "TRIM", "state": "FINISHED", "errors": 0}, None),
+])
+def test_pool_scan_wording(peer, monkeypatch, scan, phrase):
+    reply(peer, [pool_row("tank", scan=scan)])
+    summary = run_check(pool_probe(monkeypatch)).summary
+    expected = "tank · 50% used" + (f" · {phrase}" if phrase else "") + " · limit 90%"
+    assert summary == expected
+
+
+def test_many_pools_are_summarized(peer, monkeypatch):
+    reply(peer, [pool_row(name, allocated=100 * i) for i, name in enumerate("abcd", 1)])
+    assert run_check(pool_probe(monkeypatch)).summary == "4 pools ONLINE · fullest 40% used · limit 90%"

@@ -8,6 +8,7 @@ from clanker_on_call.tools.sanitize import clean
 
 FIELDS = {
     "get_truenas_vms": ("count", "status_code", "code"),
+    "get_truenas_pools": ("count", "status_code", "code"),
     "get_truenas_app_status": ("name", "state", "human_version", "status_code"),
     "get_truenas_app_update_details": ("name", "human_version", "upgrade_human_version", "upgrade_available",
                                        "image_updates_available", "latest_version", "status_code"),

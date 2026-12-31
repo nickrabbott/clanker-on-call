@@ -15,6 +15,7 @@ CHECKS = {
     "jellyfin": ("Jellyfin", "Check Jellyfin health and connectivity."),
     "jellyfin-guide": ("Jellyfin guide", "Compare XMLTV coverage with Jellyfin and check the last guide refresh."),
     "xmltv-file": ("XMLTV file", "Check the last Ubuntu export and the mounted guide file."),
+    "truenas-pools": ("TrueNAS pools", "Check pool status, failed or removed disks, resilver progress and free space."),
     "truenas-vms": ("TrueNAS VMs", "Check the VM power state and confirm whether downtime is intentional."),
     "ubuntu-mcp": ("Ubuntu MCP", "Check VM power, network connectivity and MCP authentication."),
     "export": ("Ubuntu export", "Check the export timer, last run and NFS mount."),

@@ -51,6 +51,27 @@ class _Upgrade(BaseModel):
 _apps = TypeAdapter(list[_App])
 
 
+POOL_STATES = ("ONLINE", "DEGRADED", "FAULTED", "OFFLINE", "UNAVAIL", "REMOVED")
+
+
+def _pool(row: dict) -> dict:
+    """Keep pool name, state, health, usage and the last scan. No disks, paths or topology."""
+    if (not isinstance(row.get("name"), str) or not row["name"] or row.get("status") not in POOL_STATES
+            or type(row.get("healthy")) is not bool):
+        raise ValueError
+    pool = {"name": row["name"], "status": row["status"], "healthy": row["healthy"], "used_percent": None}
+    size, allocated = row.get("size"), row.get("allocated")
+    # Offline pools can report null sizes. Usage is then unknown, not zero.
+    if type(size) is int and type(allocated) is int and size > 0 and 0 <= allocated <= size:
+        pool["used_percent"] = round(allocated / size * 100, 1)
+    scan = row.get("scan")
+    if (isinstance(scan, dict) and scan.get("function") in ("SCRUB", "RESILVER")
+            and scan.get("state") in ("SCANNING", "FINISHED", "CANCELED")
+            and type(scan.get("errors")) is int and scan["errors"] >= 0):
+        pool["scan"] = {"function": scan["function"], "state": scan["state"], "errors": scan["errors"]}
+    return pool
+
+
 class _PinMismatch(Exception):
     pass
 
@@ -99,6 +120,14 @@ class TrueNasClient:
             guest["expected_running"] = guest["autostart"] if expected is None else guest["name"] in expected
         wanted = names or expected or frozenset()
         result["missing"] = sorted(wanted - {guest["name"] for guest in result["vms"]})
+        return result
+
+    def pools(self, names: frozenset[str] | None) -> dict:
+        """Filter by configured names before any pool data reaches observers or model tools."""
+        result = self._request("pool", names=names)
+        if "error" in result:
+            return result
+        result["missing"] = sorted((names or frozenset()) - {pool["name"] for pool in result["pools"]})
         return result
 
     def upgrade_jellyfin(self, version: str, ready: Callable[[], bool]) -> dict:
@@ -176,6 +205,19 @@ class TrueNasClient:
                     guests[name] = {"id": row["id"], "name": name, "state": status["state"],
                                     "autostart": row["autostart"]}
                 return {"vms": list(guests.values()), "count": len(guests)}
+            if path == "pool":
+                if not isinstance(data, list):
+                    raise ValueError
+                pools = {}
+                for row in data:
+                    if not isinstance(row, dict) or not isinstance(row.get("name"), str):
+                        raise ValueError
+                    if names is not None and row["name"] not in names:
+                        continue
+                    if row["name"] in pools:
+                        raise ValueError
+                    pools[row["name"]] = _pool(row)
+                return {"pools": list(pools.values()), "count": len(pools)}
             if path == "system/state":
                 if data not in ("READY", "BOOTING", "SHUTTING_DOWN"):
                     raise ValueError

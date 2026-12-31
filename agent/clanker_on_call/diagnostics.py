@@ -49,6 +49,10 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
     if name.startswith("get_truenas_"):
         service = "TrueNAS"
         if not data.get("error"):
+            if name == "get_truenas_pools":
+                unhealthy = [p for p in data["pools"] if p["status"] != "ONLINE" or not p["healthy"]]
+                return not (unhealthy or data["missing"]), (
+                    f"{data['count']} pools, {len(unhealthy)} unhealthy, {len(data['missing'])} missing")
             if name == "get_truenas_vms":
                 return not data["missing"], f"{data['count']} VMs, {len(data['missing'])} missing"
             if name == "get_truenas_health":

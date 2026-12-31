@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, PositiveInt
 
 from clanker_on_call.monitoring.checks.export import ExportCheck
 from clanker_on_call.monitoring.checks.guide import GuideCheck
-from clanker_on_call.monitoring.checks.health import GrafanaProbe, HdHomerunProbe, JellyfinProbe, LokiProbe, NpmAdminProbe, NpmProxyProbe, TrueNasProbe, UbuntuMcpProbe, TrueNasVmsProbe
+from clanker_on_call.monitoring.checks.health import GrafanaProbe, HdHomerunProbe, JellyfinProbe, LokiProbe, NpmAdminProbe, NpmProxyProbe, TrueNasPoolsProbe, TrueNasProbe, UbuntuMcpProbe, TrueNasVmsProbe
 from clanker_on_call.monitoring.checks.runner import Check
 from clanker_on_call.monitoring.scheduler import Schedule
 from clanker_on_call.services.hdhomerun import HdHomerunClient
@@ -39,7 +39,7 @@ from clanker_on_call.tools.xmltv import ExportLogsTool, XmltvCoverageTool, Xmltv
 DEFAULT_DAILY_RUNS = "20"
 CONFIRMATION_SECONDS = {
     "ubuntu-mcp": 30, "truenas-vms": 30,
-    "jellyfin": 15, "jellyfin-external": 15, "truenas": 30, "hdhomerun": 15, "npm-admin": 30, "npm-proxy": 15, "grafana": 30, "loki": 30, "export": 30, "xmltv-file": 60, "jellyfin-guide": 60,
+    "jellyfin": 15, "jellyfin-external": 15, "truenas": 30, "truenas-pools": 60, "hdhomerun": 15, "npm-admin": 30, "npm-proxy": 15, "grafana": 30, "loki": 30, "export": 30, "xmltv-file": 60, "jellyfin-guide": 60,
 }
 
 
@@ -136,6 +136,23 @@ def vm_scope() -> tuple[frozenset[str] | None, frozenset[str] | None]:
     return scope, expected
 
 
+def pool_scope() -> tuple[frozenset[str] | None, float]:
+    """None monitors every pool. The ceiling fails a pool above that percent used."""
+    selected = get_setting("TRUENAS_POOL_NAMES", "*")
+    names = None
+    if selected != "*":
+        names = frozenset(part.strip() for part in selected.split(","))
+        if any(not name or "*" in name for name in names):
+            raise SettingError("TRUENAS_POOL_NAMES requires comma-separated pool names")
+    try:
+        ceiling = float(get_setting("TRUENAS_POOL_MAX_USED_PERCENT", "90"))
+    except ValueError:
+        ceiling = -1
+    if not 1 <= ceiling <= 100:
+        raise SettingError("TRUENAS_POOL_MAX_USED_PERCENT must be between 1 and 100")
+    return names, ceiling
+
+
 def load_truenas() -> TrueNasClient:
     try:
         return TrueNasClient(get_setting("TRUENAS_URL"), get_setting("TRUENAS_CERT_SHA256"),
@@ -218,6 +235,8 @@ def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
         nas = cache(load_truenas)
         scope = vm_scope()
         factories[truenas.VMS] = lambda: truenas.TrueNasTool(truenas.VMS, lambda: nas().vms(*scope))
+        pool_names = pool_scope()[0]
+        factories[truenas.POOLS] = lambda: truenas.TrueNasTool(truenas.POOLS, lambda: nas().pools(pool_names))
         factories[truenas.STATUS] = lambda: truenas.TrueNasTool(truenas.STATUS, nas().app_status)
         factories[truenas.DETAILS] = lambda: truenas.TrueNasTool(truenas.DETAILS, nas().update_details)
         factories[truenas.JOB] = lambda: truenas.TrueNasTool(truenas.JOB, nas().job_status)
@@ -284,6 +303,7 @@ def load_checks() -> list[Check]:
         nas = load_truenas()
         checks.append(TrueNasProbe(nas))
         checks.append(TrueNasVmsProbe(nas, *vm_scope()))
+        checks.append(TrueNasPoolsProbe(nas, *pool_scope()))
     if include_xmltv():
         xmltv = XMLTVFile(get_setting("XMLTV_PATH"))
         checks.append(GuideCheck("xmltv-file", xmltv, channels, min_days))

@@ -22,6 +22,7 @@ LABELS = {
     "latency": "response time",
     "tuners": "tuners",
     "cert_days": "certificate validity",
+    "pool_used": "fullest pool",
 }
 
 

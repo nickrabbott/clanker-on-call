@@ -52,6 +52,16 @@ proxy does not serve the hostname, or when fewer than `NPM_CERT_MIN_DAYS`
 request is sent, so an upstream outage does not fail the proxy check. Each
 service keeps its own checks. The hostname never appears in tool results.
 
+When TrueNAS is configured, the `truenas-pools` check and `get_truenas_pools`
+read ZFS pools over the same pinned connection and API key. `TRUENAS_POOL_NAMES`
+limits monitoring to a comma-separated list (default `*`, every pool). A pool
+fails when it is not ONLINE, when TrueNAS reports it unhealthy, or when its
+used space exceeds `TRUENAS_POOL_MAX_USED_PERCENT` (default 90). A degraded pool
+fails with condition Degraded. Faulted, offline, unavailable and removed pools
+report Unhealthy. A missing configured pool, no pools or an unrecognized state
+yields UNKNOWN. Results include name, state, health flag, percent used and the
+last scrub or resilver. Disk serials, paths and topology are excluded.
+
 Set `GRAFANA_URL` and `LOKI_URL` to bare LAN origins such as
 `http://192.0.2.7:3000` to enable the `grafana` and `loki` checks and
 the `get_grafana_health` and `get_loki_health` tools. Neither sends
@@ -280,6 +290,7 @@ CLANKER_INTERVAL_JELLYFIN: "30"
 CLANKER_INTERVAL_HDHOMERUN: "60"
 CLANKER_INTERVAL_NPM_ADMIN: "300"
 CLANKER_INTERVAL_GRAFANA: "300"
+CLANKER_INTERVAL_TRUENAS_POOLS: "300"
 CLANKER_INTERVAL_LOKI: "300"
 CLANKER_INTERVAL_NPM_PROXY: "60"
 CLANKER_INTERVAL_UBUNTU_MCP: "300"
@@ -330,7 +341,7 @@ Slack is off by default. Disabling delivery clears pending notices on the
 next poll. Enabling delivery does not retroactively page for already open incidents.
 
 Use `CLANKER_PRIORITY_` with `JELLYFIN`, `JELLYFIN_GUIDE`, `EXPORT`,
-`XMLTV_FILE`, `HDHOMERUN`, `NPM_ADMIN`, `NPM_PROXY`, `GRAFANA` or `LOKI`. Each defaults to `medium`. Low, medium and high
+`XMLTV_FILE`, `HDHOMERUN`, `NPM_ADMIN`, `NPM_PROXY`, `GRAFANA`, `LOKI` or `TRUENAS_POOLS`. Each defaults to `medium`. Low, medium and high
 require 4, 3 and 2 consecutive failures respectively, or 6, 4 and 3 unknowns.
 See the [mixed thresholds](../ARCHITECTURE.md#check-lifecycle). At the default
 hourly interval even a high priority failure takes two samples to open.
