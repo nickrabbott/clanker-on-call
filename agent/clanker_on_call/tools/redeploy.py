@@ -38,7 +38,8 @@ class RedeployJellyfin:
         if not self.client.api_key or self.client.host != self.nas.host:
             return self.blocked("Cannot confirm the configured Jellyfin host matches TrueNAS")
         try:
-            async with asyncio.timeout(12):
+            # Room for the app, health, playback and two DVR reads.
+            async with asyncio.timeout(16):
                 apps = await asyncio.to_thread(self.nas.apps)
                 matches = [app for app in apps.get("apps", []) if app["name"] == "jellyfin"]
                 if len(matches) != 1 or matches[0]["state"] != "RUNNING" or matches[0]["custom_app"]:
@@ -52,6 +53,10 @@ class RedeployJellyfin:
                 playback = await self.client.playback()
                 if type(playback.get("occupied")) is not int or playback["occupied"] != 0:
                     return self.blocked("Playback active, paused or uncertain")
+                # A redeploy interrupts recordings. An unreadable DVR state raises and blocks.
+                dvr = await self.client.recordings()
+                if dvr["recording"] != 0 or dvr["upcoming"] != 0:
+                    return self.blocked("Recording in progress or starting soon")
         except (ServiceError, TimeoutError):
             return self.blocked("Preflight inconclusive")
         expires = time.monotonic() + 5

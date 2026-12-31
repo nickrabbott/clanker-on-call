@@ -5,7 +5,7 @@ import re
 import time
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from http.client import HTTPException
 from urllib.error import HTTPError
 
@@ -143,6 +143,34 @@ class JellyfinClient:
         )["Items"]
         return datetime.fromisoformat(programs[0]["EndDate"]) if programs else None
 
+    async def _bounded_json(self, client, path: str, params: dict | None = None):
+        async with client.stream("GET", f"{self.jellyfin_url}{path}", params=params,
+                                 headers=self.auth_headers) as response:
+            if response.status_code != 200:
+                raise ServiceError("DVR lookup failed", details={"status_code": response.status_code})
+            body = bytearray()
+            async for chunk in response.aiter_bytes():
+                body.extend(chunk)
+                if len(body) > 2 * 1024 * 1024:
+                    raise ValueError
+        return json.loads(body)
+
+    async def recordings(self, horizon_minutes: int = 30) -> dict:
+        """Count recordings in progress and starting soon. No titles, channels or IDs."""
+        try:
+            async with httpx.AsyncClient(timeout=4, trust_env=False, follow_redirects=False) as client:
+                timers = await self._bounded_json(client, "/LiveTv/Timers")
+                active = await self._bounded_json(client, "/LiveTv/Recordings",
+                                                  {"IsInProgress": "true", "Limit": "0"})
+            if isinstance(timers, dict):
+                timers = timers.get("Items")
+            count = active.get("TotalRecordCount") if isinstance(active, dict) else None
+            if type(count) is not int or count < 0:
+                raise ValueError
+            return dvr_state(timers, count, datetime.now(UTC), timedelta(minutes=horizon_minutes))
+        except (httpx.HTTPError, ValueError, RecursionError, OverflowError):
+            raise ServiceError("DVR state unavailable") from None
+
     async def playback(self) -> dict:
         """Return aggregate playback only. Paused and transcoding sessions count."""
         try:
@@ -172,6 +200,59 @@ class JellyfinClient:
             return {"sessions": len(sessions), "occupied": occupied}
         except (httpx.HTTPError, ValueError, RecursionError):
             raise ServiceError("Playback state unavailable") from None
+
+
+TIMER_DONE = ("Cancelled", "Completed", "Error")
+TIMER_STATES = ("New", "InProgress", "ConflictedOk", "ConflictedNotOk", *TIMER_DONE)
+
+
+def _when(value) -> datetime:
+    """Jellyfin timestamps must carry a zone. A naive time cannot be compared safely."""
+    if not isinstance(value, str):
+        raise ValueError
+    moment = datetime.fromisoformat(value)
+    if moment.tzinfo is None:
+        raise ValueError
+    return moment
+
+
+def _padding(timer, key) -> timedelta:
+    seconds = timer.get(key, 0)
+    if type(seconds) is not int or not 0 <= seconds <= 86400:
+        raise ValueError
+    return timedelta(seconds=seconds)
+
+
+def dvr_state(timers, in_progress: int, now: datetime, horizon: timedelta) -> dict:
+    """Count from both sources. Either one reporting a recording counts as recording."""
+    if not isinstance(timers, list):
+        raise ValueError
+    recording = 0
+    upcoming = 0
+    scheduled = 0
+    next_start = None
+    for timer in timers:
+        if not isinstance(timer, dict) or timer.get("Status") not in TIMER_STATES:
+            raise ValueError
+        if timer["Status"] in TIMER_DONE:
+            continue
+        start = _when(timer.get("StartDate")) - _padding(timer, "PrePaddingSeconds")
+        end = _when(timer.get("EndDate")) + _padding(timer, "PostPaddingSeconds")
+        if end <= start:
+            raise ValueError
+        if end <= now:
+            continue
+        scheduled += 1
+        if start <= now or timer["Status"] == "InProgress":
+            recording += 1
+            continue
+        if start - now <= horizon:
+            upcoming += 1
+        if next_start is None or start < next_start:
+            next_start = start
+    minutes = None if next_start is None else round((next_start - now).total_seconds() / 60, 1)
+    return {"recording": max(recording, in_progress), "upcoming": upcoming, "scheduled": scheduled,
+            "next_start_minutes": minutes, "horizon_minutes": round(horizon.total_seconds() / 60)}
 
 
 class JellyfinExternal:

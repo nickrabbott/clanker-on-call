@@ -47,7 +47,8 @@ def active(tmp_path):
     run = Incident("monitor", "jellyfin", "Jellyfin degraded")
     identifier = history.reserve_open(run, 20, 120)
     client = SimpleNamespace(host="nas.invalid", api_key="fake", probe_health=Mock(return_value={"healthy": False}),
-                             playback=AsyncMock(return_value={"occupied": 0}))
+                             playback=AsyncMock(return_value={"occupied": 0}),
+                             recordings=AsyncMock(return_value={"recording": 0, "upcoming": 0}))
     apps = {"apps": [{"name": "jellyfin", "state": "RUNNING", "custom_app": False}]}
     nas = SimpleNamespace(host=client.host, apps=Mock(return_value=apps),
                           redeploy_jellyfin=Mock(return_value={"outcome": "accepted", "job_id": 42}))
@@ -70,7 +71,8 @@ def test_only_fixed_target_for_authorized_run(active):
     assert tool.history.verification_for("jellyfin").action == "redeploy_jellyfin"
 
 
-@pytest.mark.parametrize("case", ["occupied", "unknown", "timeout", "stopped", "custom", "wrong-host", "no-health"])
+@pytest.mark.parametrize("case", ["occupied", "unknown", "timeout", "stopped", "custom", "wrong-host", "no-health",
+                                  "recording", "upcoming", "dvr-unknown"])
 def test_approval_cannot_be_bypassed_on_retry(active, case):
     _, tool = active
     app = tool.nas.apps.return_value["apps"][0]
@@ -86,12 +88,20 @@ def test_approval_cannot_be_bypassed_on_retry(active, case):
         app["custom_app"] = True
     elif case == "no-health":
         tool.client.probe_health.return_value = {"healthy": None}
+    elif case == "recording":
+        tool.client.recordings.return_value = {"recording": 1, "upcoming": 0}
+    elif case == "upcoming":
+        tool.client.recordings.return_value = {"recording": 0, "upcoming": 1}
+    elif case == "dvr-unknown":
+        tool.client.recordings.side_effect = ServiceError("private")
     else:
         tool.client.host = "wrong.invalid"
     result = asyncio.run(tool.execute(Arguments()))
     assert result["outcome"] == "approval required" and "private" not in str(result)
     tool.client.playback.side_effect = None
     tool.client.playback.return_value = {"occupied": 0}
+    tool.client.recordings.side_effect = None
+    tool.client.recordings.return_value = {"recording": 0, "upcoming": 0}
     app.update(state="RUNNING", custom_app=False)
     tool.client.probe_health.return_value = {"healthy": False}
     tool.client.host = tool.nas.host

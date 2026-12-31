@@ -30,6 +30,7 @@ from clanker_on_call.tools.jellyfin import (
     JellyfinExternalHealthTool,
     JellyfinHealthTool,
     JellyfinPlaybackTool,
+    JellyfinRecordingsTool,
     JellyfinRefreshStatusTool,
 )
 from clanker_on_call.tools.nginx import NpmAdminHealthTool, NpmProxyHealthTool
@@ -238,6 +239,7 @@ def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
     vm = cache(load_vm)
     factories = {
         JellyfinPlaybackTool.spec: lambda: JellyfinPlaybackTool(jellyfin()),
+        JellyfinRecordingsTool.spec: lambda: JellyfinRecordingsTool(jellyfin()),
         JellyfinHealthTool.spec: lambda: JellyfinHealthTool(jellyfin()),
         JellyfinGuideCoverageTool.spec: lambda: JellyfinGuideCoverageTool(jellyfin(), load_guide_channels()),
         JellyfinRefreshStatusTool.spec: lambda: JellyfinRefreshStatusTool(jellyfin()),

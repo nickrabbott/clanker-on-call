@@ -462,8 +462,9 @@ Before enabling, confirm the configured Jellyfin host matches the NAS host,
 the port serves the catalog app named `jellyfin`, and the API key sees all
 users' sessions. Run `tools run get_jellyfin_playback` when idle, playing
 and paused to validate the counts. No session details are returned.
-A running, non-custom app, a fresh unhealthy response and zero occupied
-sessions are required. Paused or uncertain playback, unreachable services
+A running, non-custom app, a fresh unhealthy response, zero occupied
+sessions and no DVR recording in progress or starting within 30 minutes are
+required. Paused or uncertain playback, unreadable DVR state, unreachable services
 and ambiguous state require human intervention. The incident records
 approval requirements. Supervised redeployment has its own grant below.
 An idle observation expires after five seconds. A client could still start
@@ -513,6 +514,12 @@ The dispatcher checks each call against the explicit GuideReads policy.
 - `get_jellyfin_guide_coverage` uses GUIDE_CHANNELS and reports UTC end times
   and remaining hours. Missing listings have a null end and zero hours.
 - `get_jellyfin_playback` counts sessions and those showing evidence of playback.
+- `get_jellyfin_recordings` counts DVR recordings in progress, timers starting
+  within 30 minutes including padding, and scheduled timers, with minutes until
+  the next start. Either `/LiveTv/Timers` or in-progress recordings can report a
+  recording. Titles, channels and IDs are never returned. Unrecognized timer
+  states or zone-less times make the read fail instead of reporting idle.
+  Restarting Jellyfin interrupts a recording, so recordings gate redeploys and upgrades.
 - `get_jellyfin_refresh_status` reads scheduled task state, triggers and the
   last outcome. It omits free-form failure text and never starts a refresh.
 
@@ -850,8 +857,9 @@ the configured hosts. Notification settings do not restrict maintenance.
 
 Use the local loopback dashboard or configure Cloudflare Access as for
 manual investigations. Restrict the Access application to trusted operators.
-Any admitted identity can approve enabled actions. Check DVR recordings
-manually before a Jellyfin upgrade or redeploy. Active and paused playback block both.
+Any admitted identity can approve enabled actions. Active and paused
+playback, DVR recordings in progress or starting within 30 minutes, and
+unreadable DVR state block both a Jellyfin upgrade and a redeploy.
 
 Add `redeploy` to `CLANKER_MAINTENANCE_ACTIONS` to require approval for
 Jellyfin redeployment. This takes precedence over `CLANKER_ALLOW_JELLYFIN_REDEPLOY`

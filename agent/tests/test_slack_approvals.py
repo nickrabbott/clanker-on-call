@@ -266,6 +266,7 @@ def test_scan_jellyfin_respects_occupied_playback(gate):
     gate.actions.jellyfin = Mock()
     gate.actions.jellyfin.probe_health.return_value = {"healthy":True}
     gate.actions.jellyfin.playback = AsyncMock(side_effect=[{"occupied":1},{"occupied":0}])
+    gate.actions.jellyfin.recordings = AsyncMock(return_value={"recording": 0, "upcoming": 0})
     asyncio.run(gate.watch.scan())
     gate.api.assert_not_called()
     asyncio.run(gate.watch.scan())
@@ -318,6 +319,7 @@ def redeploy_gate(gate):
     actions.nas.redeploy_jellyfin.return_value = {"job_id": 123}
     actions.jellyfin.probe_health.return_value = {"healthy": False}
     actions.jellyfin.playback = AsyncMock(return_value={"occupied": 0})
+    actions.jellyfin.recordings = AsyncMock(return_value={"recording": 0, "upcoming": 0})
     actions.history.incidents = Mock(return_value=[
         dict(id="incident-1", check="jellyfin", state="open", last_status="failing")])
     return gate
@@ -489,3 +491,14 @@ def test_external_upgrade_clears_slack_request(redeploy_gate):
     asyncio.run(gate.sync())
     assert "superseded" in gate.api.call_args.kwargs["text"]
     actions.nas.upgrade_jellyfin.assert_not_called()
+
+
+def test_supervised_redeploy_waits_for_recordings(redeploy_gate):
+    gate = redeploy_gate
+    actions = gate.actions
+    asyncio.run(gate.watch.scan())
+    key = gate.api.call_args.kwargs["blocks"][-1]["elements"][0]["value"]
+    # A recording starts after the Slack offer but before the approval.
+    actions.jellyfin.recordings.return_value = {"recording": 1, "upcoming": 0}
+    asyncio.run(gate.handle(interaction(key)))
+    actions.nas.redeploy_jellyfin.assert_not_called()

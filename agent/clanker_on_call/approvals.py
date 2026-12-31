@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from clanker_on_call.config import SettingError, get_setting, load_jellyfin, load_truenas, load_vm
+from clanker_on_call.services.errors import ServiceError
 from clanker_on_call.services.ubuntu_maintenance import UbuntuMaintenance
 
 JELLYFIN = {"jellyfin", "redeploy"}
@@ -79,6 +80,14 @@ class Approvals:
         return (status.get("timer_active") is True and status.get("share_mounted") is True
                 and status.get("result") == "success" and status.get("active_state") == "inactive")
 
+    async def dvr_idle(self) -> bool:
+        """Jellyfin disruption waits for recordings in progress or starting soon. Uncertainty blocks."""
+        try:
+            dvr = await self.jellyfin.recordings()
+        except ServiceError:
+            return False
+        return dvr.get("recording") == 0 and dvr.get("upcoming") == 0
+
     def failing_jellyfin(self):
         return next((item["id"] for item in self.history.incidents()
                      if item["check"] == "jellyfin" and item["state"] == "open"
@@ -96,13 +105,15 @@ class Approvals:
                         AND binding=? AND state IN ('submitting','verifying','verified','unconfirmed','failed')
                         AND json_extract(plan,'$.incident')=?""", (self.binding, incident)).fetchone():
                     raise NotEligible
-            async with asyncio.timeout(12):
+            async with asyncio.timeout(16):
                 app = await asyncio.to_thread(self.nas.app_status, "jellyfin")
                 if (app["name"] != "jellyfin" or app["state"] != "RUNNING" or app["custom_app"] is not False
                         or (await asyncio.to_thread(self.jellyfin.probe_health)).get("healthy") is not False):
                     raise NotEligible
                 occupied = (await self.jellyfin.playback()).get("occupied")
                 if type(occupied) is not int or occupied != 0 or self.failing_jellyfin() != incident:
+                    raise NotEligible
+                if not await self.dvr_idle():
                     raise NotEligible
             return dict(scope=scope, incident=incident, target=app["version"], installed=app["human_version"])
         if scope != "jellyfin":
@@ -116,7 +127,7 @@ class Approvals:
                 or app["upgrade_available"] is not True or app["version"] == app["upgrade_version"]
                 or (await asyncio.to_thread(self.jellyfin.probe_health)).get("healthy") is not True
                 or type(occupied := (await self.jellyfin.playback()).get("occupied")) is not int
-                or occupied != 0):
+                or occupied != 0 or not await self.dvr_idle()):
             raise NotEligible
         return dict(scope=scope, current=app["version"], target=app["upgrade_version"],
                     installed=app["human_version"], available=app["upgrade_human_version"])

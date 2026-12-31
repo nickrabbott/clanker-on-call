@@ -116,10 +116,15 @@ def test_complete_preflight_with_optional_checks_disabled(tmp_path, monkeypatch,
         return {"occupied": 0, "sessions": 1}
 
     monkeypatch.setattr(JellyfinClient, "playback", playback)
+
+    async def recordings(self):
+        return {"recording": 0, "upcoming": 0, "scheduled": 0, "next_start_minutes": None, "horizon_minutes": 30}
+
+    monkeypatch.setattr(JellyfinClient, "recordings", recordings)
     monkeypatch.setattr(JellyfinClient, "refresh_task", lambda self: {"State": "Idle"})
     assert cli(["doctor"]) == 0
     text = capsys.readouterr().out
-    assert text.count("OK  ") == 7
+    assert text.count("OK  ") == 8
     assert text.count("SKIP") == 2
     assert "FAIL" not in text
 

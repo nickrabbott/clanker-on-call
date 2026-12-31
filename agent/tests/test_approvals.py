@@ -4,6 +4,8 @@ from unittest.mock import AsyncMock, Mock
 import httpx2
 import pytest
 
+from clanker_on_call.services.errors import ServiceError
+
 from clanker_on_call.approvals import Approvals, configured
 from clanker_on_call.history import History
 from clanker_on_call.web import dashboard
@@ -16,6 +18,7 @@ def actions(tmp_path):
         upgrade_available=True, version="1", upgrade_version="2.0", human_version="11", upgrade_human_version="12")
     jf.probe_health.return_value = {"healthy": True}
     jf.playback = AsyncMock(return_value={"occupied": 0})
+    jf.recordings = AsyncMock(return_value={"recording": 0, "upcoming": 0})
     nas.upgrade_jellyfin.return_value = {"job_id": 42}
     vm.export_status.return_value = dict(timer_active=True, share_mounted=True, active_state="inactive", result="success")
     guest.preview.return_value = dict(scope="security", packages=[{"target": "2"}], boot="old", reboot_required=False)
@@ -110,3 +113,17 @@ def test_guest_preview_only_never_issues_decision(actions):
     assert "id" not in result
     assert result["plan"]["preview_only"]
     actions.guest.submit.assert_not_called()
+
+
+
+@pytest.mark.parametrize("dvr", [{"recording": 1, "upcoming": 0}, {"recording": 0, "upcoming": 1},
+                                 ServiceError("private")])
+def test_recordings_block_jellyfin_upgrade(actions, dvr):
+    key = asyncio.run(actions.preview("one", "jellyfin"))["id"]
+    # A recording starts, is about to start, or DVR state becomes unreadable before approval.
+    if isinstance(dvr, Exception):
+        actions.jellyfin.recordings.side_effect = dvr
+    else:
+        actions.jellyfin.recordings.return_value = dvr
+    assert asyncio.run(actions.decide("one", key, True)) == "blocked"
+    actions.nas.upgrade_jellyfin.assert_not_called()

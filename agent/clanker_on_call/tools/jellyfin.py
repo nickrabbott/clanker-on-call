@@ -94,6 +94,24 @@ class JellyfinPlaybackTool:
             return {"error": str(error), **error.details}
 
 
+class JellyfinRecordingsTool:
+    spec = ToolSpec(
+        "get_jellyfin_recordings",
+        "Count Jellyfin DVR recordings in progress, recordings starting within the next 30 minutes "
+        "including padding, and scheduled timers, with minutes until the next start. "
+        "Restarting Jellyfin interrupts a recording. No titles or channels.",
+    )
+
+    def __init__(self, client: JellyfinClient):
+        self.client = client
+
+    async def execute(self, arguments: Arguments) -> JsonValue:
+        try:
+            return await self.client.recordings()
+        except ServiceError as error:
+            return {"error": str(error), **error.details}
+
+
 class JellyfinExternalHealthTool:
     spec = ToolSpec(
         "get_jellyfin_external_health",

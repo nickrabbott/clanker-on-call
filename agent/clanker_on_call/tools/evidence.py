@@ -15,6 +15,7 @@ FIELDS = {
     "get_truenas_job_status": ("job_id", "method", "state", "status_code"),
     "get_jellyfin_external_health": ("healthy", "status_code", "duration_ms", "code"),
     "get_jellyfin_playback": ("sessions", "occupied", "status_code"),
+    "get_jellyfin_recordings": ("recording", "upcoming", "scheduled", "next_start_minutes", "status_code"),
     "start_truenas_vm": ("outcome", "verification", "status_code"),
     "redeploy_jellyfin": ("outcome", "job_id", "verification", "status_code"),
     "refresh_jellyfin_guide": ("outcome", "verification", "status_code"),

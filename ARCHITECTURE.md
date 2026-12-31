@@ -206,7 +206,8 @@ The optional redeploy tool takes no arguments. Only a monitor run for
 `jellyfin` can receive it. A fixed TrueNAS POST submits a redeploy of the
 catalog app named `jellyfin`. Other apps, upgrades and raw container access
 are outside this capability. The executor independently checks app state,
-direct health and aggregate playback. An approval requirement is persisted
+direct health, aggregate playback and DVR recordings in progress or starting
+within 30 minutes. Unreadable DVR state blocks. An approval requirement is persisted
 on the incident and cannot be lifted by another model request. The owner
 handles gated operations manually. Both Jellyfin grants share the 15-minute
 cooldown and the same durable verification path. The monitor checks Jellyfin

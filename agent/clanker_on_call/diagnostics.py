@@ -104,6 +104,9 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
         return data.get("healthy") is True, ("Status OK" if data.get("healthy") else "Status not OK") + version
     if name == "get_npm_proxy_health":
         return data.get("healthy") is True, f"Certificate {data['cert_days']:g} d left, {data['cert_min_days']:g} d target"
+    if name == "get_jellyfin_recordings":
+        soon = f", next in {data['next_start_minutes']:g} min" if data.get("next_start_minutes") is not None else ""
+        return True, f"{data['recording']} recording, {data['upcoming']} starting within {data['horizon_minutes']} min{soon}"
     if name == "get_jellyfin_playback":
         return True, f"{data['occupied']} occupied of {data['sessions']} sessions"
     if name in ("get_jellyfin_health", "get_jellyfin_external_health"):
