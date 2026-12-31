@@ -22,11 +22,15 @@ compares the imported listings with the source file.
 </details>
 
 <details>
-<summary>See an incident alert and its recovery in Slack</summary>
+<summary>See incident alerts, an investigation and a recovery in Slack</summary>
 
 ![Slack alert opening an incident for the proxy with its response time](docs/screenshots/slack-incident-open.png)
 
 ![Slack recovery notice with readings at opening and recovery](docs/screenshots/slack-incident-resolved.png)
+
+An automatic investigation of a short guide, with a guide refresh request and its findings:
+
+![Slack guide incident followed by a completed investigation report](docs/screenshots/slack-investigation.png)
 
 </details>
 
