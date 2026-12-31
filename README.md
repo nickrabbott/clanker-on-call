@@ -36,22 +36,20 @@ An automatic investigation of a short guide, with a guide refresh request and it
 
 Dashboard screenshots use illustrative data. [Dashboard development guide](frontend/README.md)
 
-## TV guide pipeline
+## What it watches
 
-The live TV guide depends on a scheduled export and a separate Jellyfin import.
+Each service has its own checks, a dashboard card and read-only diagnostics
+for investigations. Readings carry units and targets.
 
-```mermaid
-flowchart LR
-    H[HDHomeRun Flex 4K] -->|Device authorization| U[Scheduled export on Ubuntu]
-    G[HDHomeRun guide service] -->|Listings| U
-    U -->|Writes XMLTV over NFS| T[TrueNAS SCALE dataset]
-    T -->|Scheduled import| J[Jellyfin Live TV]
-```
+- **Media:** Jellyfin health and its HTTPS route, live TV guide coverage, DVR
+  recordings and playback, HDHomeRun tuners and Calibre-Web
+- **Storage and compute:** TrueNAS readiness, ZFS pools and virtual machines,
+  plus Ubuntu host health and its scheduled guide export
+- **Network:** Nginx Proxy Manager, Cloudflare Tunnel and Pi-hole
+- **Observability:** Grafana and Loki
 
-The scheduler checks export status, XMLTV coverage and imported guide coverage
-independently. If the XMLTV file contains 48 hours of listings and Jellyfin
-shows only six, the discrepancy points to a possible import delay. The
-Jellyfin refresh history helps narrow down the cause.
+The [TV guide pipeline](docs/tv-guide-pipeline.md) shows how independent checks
+narrow down where a short guide comes from.
 
 ## Incident handling
 
@@ -61,14 +59,15 @@ consecutive failures or inconclusive results open an incident. Slack
 notifications cover incident opening and confirmed recovery.
 
 Investigations are read-only by default. Separate opt-in grants allow a
-guide refresh for a guide incident or a playback-gated TrueNAS redeployment
-for a Jellyfin availability incident.
+guide refresh for a guide incident or a TrueNAS redeployment for a Jellyfin
+availability incident, which waits for idle playback and no DVR recording.
 The scheduler verifies recovery independently of the model. Monitoring
 and Slack alerts continue when inference is unavailable.
 
 Clanker on Call runs on TrueNAS SCALE behind private ingress because the
 dashboard has no built-in authentication. The Ubuntu MCP server can start exports
-with the same token used for reads. The agent exposes only the two diagnostic reads.
+with the same token used for reads. The agent calls only its diagnostic reads.
+All settings live in one TOML file, with secrets kept in separate files.
 
 [Architecture](ARCHITECTURE.md) · [Agent and deployment](agent/README.md) ·
 [Ubuntu MCP](ubuntu-mcp/README.md) · [Builds and releases](RELEASING.md)
