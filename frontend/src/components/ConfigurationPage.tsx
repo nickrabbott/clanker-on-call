@@ -13,6 +13,7 @@ interface Configuration {
   deadline: number
   tool_timeout: number
   tools: string[]
+  settings_file?: boolean
 }
 
 function Setting({ label, value }: { label: string; value: string | number | boolean }) {
@@ -78,7 +79,7 @@ export function ConfigurationPage({ data }: { data: Snapshot }) {
   return (
     <>
       <h1>Configuration</h1>
-      <p className="mt-2">Read-only · Managed through the agent’s environment settings.</p>
+      <p className="mt-2">Read-only · Managed through the settings file and environment variables.</p>
       <div className="settings">
         <section className="panel">
           <h2>
@@ -94,6 +95,7 @@ export function ConfigurationPage({ data }: { data: Snapshot }) {
             <Setting label="Slack notifications" value={config.slack} />
             <Setting label="Slack approval connection" value={config.slack_approval ?? 'Unknown'} />
             <Setting label="History retention" value={config.history_days + ' days'} />
+            <Setting label="Settings file" value={config.settings_file ?? false} />
           </dl>
         </section>
         <section className="panel">

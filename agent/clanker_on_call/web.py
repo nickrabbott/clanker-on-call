@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -80,6 +81,8 @@ def dashboard(runtime, *, local=False):
             "deadline": runtime.limits.deadline_seconds,
             "tool_timeout": runtime.limits.tool_timeout_seconds,
             "tools": sorted(runtime.tools),
+            # Whether a settings file is in use. Never its path or contents.
+            "settings_file": bool(os.environ.get("CLANKER_CONFIG", "").strip()),
         }, headers=headers)
 
     def mark_interrupted(runs):

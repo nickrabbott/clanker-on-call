@@ -263,10 +263,18 @@ into a definitive diagnosis.
 
 ## Deployment and trust
 
+Every setting is read through `config.get_setting()`. It checks the
+environment (`NAME_FILE`, then `NAME`), then an optional TOML settings file
+named by `CLANKER_CONFIG`, then the caller's default. `settings_file.py` maps
+each TOML key, organized by service, to an existing setting name, so loaders
+are unaware of the source. Secrets in the file must be file references. The
+file is validated strictly and read once per process. The same file is
+intended to carry the service catalog for Standing By.
+
 The local `agent/dev` launcher loads infrastructure settings, credentials and
-agent settings from separate ignored files through uv. The application still
-receives environment variables and file references. Compose retains its
-separate deployment configuration and read-only secrets mount.
+agent settings from separate ignored files through uv, plus
+`secrets/dev/clanker.toml` when present. Compose retains its separate
+deployment configuration and read-only secrets mount.
 
 Keep one Python application and the existing Ubuntu MCP service. MCP is a
 transport behind a named service adapter. The server's current shared bearer

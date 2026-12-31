@@ -3,6 +3,11 @@
 set -eu
 cd "$(dirname "$0")"
 setdir=../secrets/dev
+# Optional settings file. Environment values from the env files below still win.
+if [ -z "${CLANKER_CONFIG:-}" ] && [ -f "$setdir/clanker.toml" ]; then
+    CLANKER_CONFIG="$(pwd)/$setdir/clanker.toml"
+    export CLANKER_CONFIG
+fi
 if [ ! -d "$setdir" ] && [ -f ../secrets/dev.env ]; then
     exec uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call "$@"
 fi

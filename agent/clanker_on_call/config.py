@@ -14,6 +14,7 @@ from clanker_on_call.monitoring.checks.guide import GuideCheck
 from clanker_on_call.monitoring.checks.health import CalibreWebProbe, CloudflaredProbe, GrafanaProbe, HdHomerunProbe, JellyfinProbe, LokiProbe, NpmAdminProbe, PiholeBlockingProbe, PiholeDnsProbe, NpmProxyProbe, TrueNasPoolsProbe, TrueNasProbe, UbuntuMcpProbe, TrueNasVmsProbe
 from clanker_on_call.monitoring.checks.runner import Check
 from clanker_on_call.monitoring.scheduler import Schedule
+from clanker_on_call.settings_file import SettingsFileError, file_settings
 from clanker_on_call.services.hdhomerun import HdHomerunClient
 from clanker_on_call.services.jellyfin import JellyfinClient, JellyfinExternal
 from clanker_on_call.services.nginx import NpmClient
@@ -53,18 +54,39 @@ class SettingError(RuntimeError):
     """Configuration failure safe to display without exposing the value."""
 
 
+def _read_secret(name: str, path: str) -> str:
+    try:
+        return Path(path).read_text().strip()
+    except (OSError, UnicodeError, ValueError):
+        raise SettingError(f"Cannot read {name}_FILE") from None
+
+
+def _file_settings() -> dict[str, str]:
+    try:
+        return file_settings()
+    except SettingsFileError as error:
+        raise SettingError(str(error)) from None
+
+
 def get_setting(name: str, default: str | None = None) -> str:
-    """Read NAME from the file at NAME_FILE if set, otherwise from NAME."""
-    if path := os.environ.get(f"{name}_FILE"):
-        try:
-            value = Path(path).read_text().strip()
-        except (OSError, UnicodeError, ValueError):
-            raise SettingError(f"Cannot read {name}_FILE") from None
+    """Environment first (NAME_FILE, then NAME), then CLANKER_CONFIG, then the default.
+
+    An empty environment value counts as unset, so Compose placeholders like
+    ${NAME:-} let the settings file supply the value.
+    """
+    if path := os.environ.get(f"{name}_FILE", "").strip():
+        value = _read_secret(name, path)
     else:
         value = os.environ.get(name, "").strip()
+        if not value:
+            from_file = _file_settings()
+            if path := from_file.get(f"{name}_FILE"):
+                value = _read_secret(name, path)
+            else:
+                value = from_file.get(name, "").strip()
     value = value or default
     if value is None:
-        raise SettingError(f"Must set {name} or {name}_FILE env variable")
+        raise SettingError(f"Must set {name} or {name}_FILE, or add it to CLANKER_CONFIG")
     return value
 
 
@@ -397,12 +419,11 @@ class Limits(BaseModel):
 
     @classmethod
     def from_env(cls) -> "Limits":
-        """Override defaults with CLANKER_MAX_TURNS, etc., including *_FILE."""
+        """Override defaults with CLANKER_MAX_TURNS, etc., from the environment or CLANKER_CONFIG."""
         values = {}
         for field in cls.model_fields:
-            key = f"CLANKER_{field.upper()}"
-            if key in os.environ or f"{key}_FILE" in os.environ:
-                values[field] = get_setting(key)
+            if value := get_setting(f"CLANKER_{field.upper()}", ""):
+                values[field] = value
         return cls.model_validate(values)
 
 

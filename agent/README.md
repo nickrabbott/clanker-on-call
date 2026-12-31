@@ -19,6 +19,9 @@ done)
 | `clanker.env` | Model, schedules, thresholds, notifications and action permissions |
 
 `./dev` passes all three files to uv and forwards arguments to the CLI.
+If `secrets/dev/clanker.toml` exists, it also becomes the settings file
+described under [Configuration](#configuration). Values in the three env
+files override it.
 Paths are relative to `agent/`. Duplicate keys stop startup. Shell overrides
 still take precedence. If the directory is absent, the launcher also
 accepts a legacy `../secrets/dev.env`. Compose has its own deployment settings.
@@ -601,7 +604,24 @@ The second polls until interrupted. Both commands are read-only.
 
 ## Configuration
 
-Use environment variables or a file path in `<NAME>_FILE` for each setting.
+Settings can come from a TOML file organized by service, from environment
+variables, or both. Set `CLANKER_CONFIG` to the file's path. Start from
+[clanker.example.toml](clanker.example.toml), which lists every key. For each
+setting the environment wins, then the file, then the built-in default. An
+empty environment value counts as unset, so Compose placeholders such as
+`${NPM_IP:-}` let the file apply. Each file key maps to an existing variable,
+for example `services.npm.ip` to `NPM_IP` and `checks.npm-proxy.interval` to
+`CLANKER_INTERVAL_NPM_PROXY`.
+
+Secrets never go in the file. A secret key takes a reference such as
+`api_key = { file = "jellyfin_api_key" }`, relative to the file's directory
+or absolute. A literal value is rejected. Unknown keys and wrong types stop
+startup with the key's name and never its value. The file is read once per
+process, so restart to apply changes. `./dev` sets `CLANKER_CONFIG` to
+`../secrets/dev/clanker.toml` when that file exists. The Configuration page
+shows whether a settings file is in use.
+
+For environment variables, set `<NAME>` or a file path in `<NAME>_FILE`.
 File contents take precedence. Keep both secrets and local settings outside
 version control. The CLI reads settings when a command needs them.
 
