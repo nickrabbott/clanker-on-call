@@ -4,6 +4,7 @@ from clanker_on_call.monitoring.checks.runner import Reading
 from clanker_on_call.monitoring.measurements import CONDITIONS, Measurement
 from clanker_on_call.services.vm import UbuntuMcpClient
 from clanker_on_call.services.hdhomerun import HdHomerunClient
+from clanker_on_call.services.nginx import NpmClient
 
 
 class HdHomerunProbe:
@@ -22,6 +23,44 @@ class HdHomerunProbe:
             Measurement("tuners", evidence["tuner_count"], "count", target=1, direction="min"),
         )
         return Reading(evidence["healthy"], summary, measurements)
+
+
+class NpmAdminProbe:
+    name = "npm-admin"
+
+    def __init__(self, client: NpmClient):
+        self.client = client
+
+    def check(self) -> Reading:
+        evidence = self.client.probe_admin()
+        if evidence["healthy"] is None:
+            raise RuntimeError(evidence["error"])
+        state = "Status OK" if evidence["healthy"] else "Status not OK"
+        summary = f"{state} · {evidence['duration_ms']} ms"
+        return Reading(evidence["healthy"], summary, (Measurement("latency", evidence["duration_ms"], "ms"),))
+
+
+class NpmProxyProbe:
+    """A handshake for one hostname. Upstream outages belong to that service's checks."""
+
+    name = "npm-proxy"
+
+    def __init__(self, client: NpmClient):
+        self.client = client
+
+    def check(self) -> Reading:
+        evidence = self.client.probe_proxy()
+        if evidence["healthy"] is None:
+            raise RuntimeError(evidence["error"])
+        latency = Measurement("latency", evidence["duration_ms"], "ms")
+        if "cert_days" not in evidence:
+            # Definite TLS failure such as an expired cert or an unserved hostname.
+            return Reading(False, f"{evidence['error']} · {evidence['duration_ms']} ms", (latency,))
+        days = Measurement("cert_days", evidence["cert_days"], "d",
+                           target=evidence["cert_min_days"], direction="min")
+        summary = (f"TLS OK · certificate {evidence['cert_days']:g} d left · "
+                   f"{evidence['cert_min_days']:g} d target · {evidence['duration_ms']} ms")
+        return Reading(evidence["healthy"], summary, (latency, days))
 
 
 class JellyfinProbe:

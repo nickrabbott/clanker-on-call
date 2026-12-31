@@ -30,6 +30,7 @@ const services: Record<string, string> = {
   jellyfin: 'Jellyfin',
   truenas: 'TrueNAS',
   hdhomerun: 'HDHomeRun',
+  npm: 'Nginx Proxy Manager',
   export: 'Ubuntu',
   xmltv: 'TrueNAS',
 }

@@ -21,6 +21,7 @@ LABELS = {
     "channels": "channels",
     "latency": "response time",
     "tuners": "tuners",
+    "cert_days": "certificate validity",
 }
 
 

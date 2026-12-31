@@ -363,12 +363,13 @@ objects, connection details and credentials. The browser cannot edit settings.
 Overview groups checks by operational owner. The previous `/services` path
 redirects to Overview. Ubuntu owns MCP connectivity and the scheduled TV guide export.
 TrueNAS owns API health, VM inventory and XMLTV coverage on shared storage. Jellyfin owns API health, external HTTPS and imported
-guide coverage. HDHomeRun owns tuner discovery. Only configured checks
+guide coverage. HDHomeRun owns tuner discovery. Nginx Proxy Manager owns
+its admin API and proxy handshake. Only configured checks
 participate in aggregation.
 The overview counts individual checks. Schedules, history, policies and
 incident IDs remain independent, so one outage may still open several incidents.
 
-A fresh failed availability probe (Jellyfin API, TrueNAS API or tuner discovery)
+A fresh failed availability probe (Jellyfin API, TrueNAS API, tuner discovery or NPM proxy handshake)
 takes precedence and displays Down. Other fresh failures display Degraded.
 With no confirmed failure, missing, overdue or inconclusive observations
 display Unknown. Healthy requires every configured child to pass. The TrueNAS VM check

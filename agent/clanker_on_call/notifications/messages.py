@@ -20,6 +20,8 @@ CHECKS = {
     "export": ("Ubuntu export", "Check the export timer, last run and NFS mount."),
     "truenas": ("TrueNAS", "Check API connectivity and TLS identity."),
     "hdhomerun": ("HDHomeRun", "Check device reachability and tuner discovery."),
+    "npm-admin": ("NPM admin", "Check the Nginx Proxy Manager container and admin port. Proxied routes may still work."),
+    "npm-proxy": ("NPM proxy", "Check the NPM container, port 443, the proxy host entry and certificate renewal."),
 }
 REASONS = {
     OpeningReason.FAILURE: "Repeated failed checks.",

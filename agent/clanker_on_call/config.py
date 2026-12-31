@@ -11,11 +11,12 @@ from pydantic import BaseModel, ConfigDict, PositiveInt
 
 from clanker_on_call.monitoring.checks.export import ExportCheck
 from clanker_on_call.monitoring.checks.guide import GuideCheck
-from clanker_on_call.monitoring.checks.health import HdHomerunProbe, JellyfinProbe, TrueNasProbe, UbuntuMcpProbe, TrueNasVmsProbe
+from clanker_on_call.monitoring.checks.health import HdHomerunProbe, JellyfinProbe, NpmAdminProbe, NpmProxyProbe, TrueNasProbe, UbuntuMcpProbe, TrueNasVmsProbe
 from clanker_on_call.monitoring.checks.runner import Check
 from clanker_on_call.monitoring.scheduler import Schedule
 from clanker_on_call.services.hdhomerun import HdHomerunClient
 from clanker_on_call.services.jellyfin import JellyfinClient, JellyfinExternal
+from clanker_on_call.services.nginx import NpmClient
 from clanker_on_call.services.truenas import TrueNasClient
 from clanker_on_call.tools import truenas
 from clanker_on_call.services.vm import UbuntuMcpClient
@@ -28,6 +29,7 @@ from clanker_on_call.tools.jellyfin import (
     JellyfinPlaybackTool,
     JellyfinRefreshStatusTool,
 )
+from clanker_on_call.tools.nginx import NpmAdminHealthTool, NpmProxyHealthTool
 from clanker_on_call.tools.registry import Registry, Tool, ToolSpec
 from clanker_on_call.tools.xmltv import ExportLogsTool, XmltvCoverageTool, XmltvStatus
 
@@ -35,7 +37,7 @@ from clanker_on_call.tools.xmltv import ExportLogsTool, XmltvCoverageTool, Xmltv
 DEFAULT_DAILY_RUNS = "20"
 CONFIRMATION_SECONDS = {
     "ubuntu-mcp": 30, "truenas-vms": 30,
-    "jellyfin": 15, "jellyfin-external": 15, "truenas": 30, "hdhomerun": 15, "export": 30, "xmltv-file": 60, "jellyfin-guide": 60,
+    "jellyfin": 15, "jellyfin-external": 15, "truenas": 30, "hdhomerun": 15, "npm-admin": 30, "npm-proxy": 15, "export": 30, "xmltv-file": 60, "jellyfin-guide": 60,
 }
 
 
@@ -137,6 +139,36 @@ def load_hdhomerun() -> HdHomerunClient | None:
         raise SettingError("HDHOMERUN_IP must be an IPv4 address") from None
 
 
+def _port(name: str, default: str) -> int:
+    value = get_setting(name, default)
+    if not value.isascii() or not value.isdigit() or not 1 <= int(value) <= 65535:
+        raise SettingError(f"{name} must be a TCP port")
+    return int(value)
+
+
+def load_npm() -> NpmClient | None:
+    """NPM_IP enables the admin check. NPM_TLS_SERVER_NAME also enables the proxy check."""
+    if not (ip := get_setting("NPM_IP", "")):
+        return None
+    try:
+        address = str(IPv4Address(ip))
+    except ValueError:
+        raise SettingError("NPM_IP must be an IPv4 address") from None
+    server_name = get_setting("NPM_TLS_SERVER_NAME", "").lower() or None
+    label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    if server_name and (len(server_name) > 253
+                        or not re.fullmatch(rf"{label}(?:\.{label})+", server_name, re.ASCII)):
+        raise SettingError("NPM_TLS_SERVER_NAME must be a DNS hostname")
+    try:
+        days = float(get_setting("NPM_CERT_MIN_DAYS", "14"))
+    except ValueError:
+        days = -1
+    if not 0 <= days <= 365:
+        raise SettingError("NPM_CERT_MIN_DAYS must be between 0 and 365")
+    return NpmClient(address, _port("NPM_ADMIN_PORT", "81"), server_name,
+                     _port("NPM_TLS_PORT", "443"), days)
+
+
 def load_vm() -> UbuntuMcpClient:
     return UbuntuMcpClient(get_setting("VM_MCP_URL"), get_setting("VM_MCP_TOKEN"))
 
@@ -180,6 +212,10 @@ def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
         factories[truenas.UPDATES] = lambda: truenas.TrueNasTool(truenas.UPDATES, nas().updates)
     if tuner := load_hdhomerun():
         factories[HdHomerunHealthTool.spec] = lambda: HdHomerunHealthTool(tuner)
+    if npm := load_npm():
+        factories[NpmAdminHealthTool.spec] = lambda: NpmAdminHealthTool(npm)
+        if npm.server_name:
+            factories[NpmProxyHealthTool.spec] = lambda: NpmProxyHealthTool(npm)
     if include_xmltv():
         factories[XmltvCoverageTool.spec] = lambda: XmltvCoverageTool(
             XMLTVFile(get_setting("XMLTV_PATH")), tuple(load_guide_channels())
@@ -215,6 +251,10 @@ def load_checks() -> list[Check]:
         checks.append(JellyfinProbe(JellyfinExternal(origin), "jellyfin-external"))
     if tuner := load_hdhomerun():
         checks.append(HdHomerunProbe(tuner))
+    if npm := load_npm():
+        checks.append(NpmAdminProbe(npm))
+        if npm.server_name:
+            checks.append(NpmProxyProbe(npm))
     if get_setting("TRUENAS_URL", ""):
         nas = load_truenas()
         checks.append(TrueNasProbe(nas))

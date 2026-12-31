@@ -40,6 +40,8 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
         return False, "Unexpected response"
     status = data.get("status_code")
     service = "HDHomeRun" if name == "get_hdhomerun_health" else "Jellyfin"
+    if name.startswith("get_npm_"):
+        service = "Nginx Proxy Manager"
     if name.startswith("get_truenas_"):
         service = "TrueNAS"
         if not data.get("error"):
@@ -64,9 +66,21 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
             "guide_invalid": "Check Jellyfin channel mapping and GUIDE_CHANNELS",
             "service_timeout_error": f"{service} request timed out",
             "service_connection_error": f"{service} connection failed",
+            "tls_cert_expired": "Certificate expired",
+            "tls_cert_not_yet_valid": "Certificate not yet valid",
+            "tls_hostname_mismatch": "Certificate does not match the configured hostname",
+            "tls_untrusted": "Certificate not trusted",
+            "tls_unrecognized_name": "Proxy does not serve the configured hostname",
+            "tls_handshake_failed": "TLS handshake failed",
+            "tls_invalid": "Unreadable certificate expiry",
         }.get(data.get("code"), "Service read failed (check connectivity and permissions)")
     if name == "get_hdhomerun_health":
         return data.get("healthy") is True, f"{data['tuner_count']} tuners reported"
+    if name == "get_npm_admin_health":
+        version = f", version {data['version']}" if data.get("version") else ""
+        return data.get("healthy") is True, ("Status OK" if data.get("healthy") else "Status not OK") + version
+    if name == "get_npm_proxy_health":
+        return data.get("healthy") is True, f"Certificate {data['cert_days']:g} d left, {data['cert_min_days']:g} d target"
     if name == "get_jellyfin_playback":
         return True, f"{data['occupied']} occupied of {data['sessions']} sessions"
     if name in ("get_jellyfin_health", "get_jellyfin_external_health"):

@@ -10,6 +10,8 @@ const names: Record<string, string> = {
   'xmltv-file': 'XMLTV file',
   truenas: 'TrueNAS',
   hdhomerun: 'HDHomeRun',
+  'npm-admin': 'NPM admin',
+  'npm-proxy': 'NPM proxy',
 }
 export function serviceName(key: string) {
   return names[key] ?? key

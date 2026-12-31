@@ -38,6 +38,20 @@ A positive reported tuner count passes, zero fails and inconclusive probes
 yield UNKNOWN. Device credentials and identifiers are never returned.
 This check cannot establish signal quality, playback or guide freshness.
 
+Set `NPM_IP` to the Nginx Proxy Manager LAN IPv4 address to enable the
+`npm-admin` check and `get_npm_admin_health`. It reads the unauthenticated
+HTTP status endpoint at `/api/` on `NPM_ADMIN_PORT` (default 81) and passes
+when NPM reports status OK. No NPM login or token is used. Also set
+`NPM_TLS_SERVER_NAME` to one proxied hostname to enable `npm-proxy` and
+`get_npm_proxy_health`. That check connects to `NPM_IP` on `NPM_TLS_PORT`
+(default 443) and presents the hostname by SNI, so DNS and external routing
+are not involved. It verifies the certificate against the system trust store
+and fails when the certificate is expired, mismatched or untrusted, when the
+proxy does not serve the hostname, or when fewer than `NPM_CERT_MIN_DAYS`
+(default 14) remain. A refused or timed-out connection yields UNKNOWN. No HTTP
+request is sent, so an upstream outage does not fail the proxy check. Each
+service keeps its own checks. The hostname never appears in tool results.
+
 ```bash
 ./dev tools list
 ./dev doctor
@@ -254,6 +268,8 @@ service health checks frequent and limits guide reads.
 CHECK_INTERVAL: "300"
 CLANKER_INTERVAL_JELLYFIN: "30"
 CLANKER_INTERVAL_HDHOMERUN: "60"
+CLANKER_INTERVAL_NPM_ADMIN: "300"
+CLANKER_INTERVAL_NPM_PROXY: "60"
 CLANKER_INTERVAL_UBUNTU_MCP: "300"
 CLANKER_INTERVAL_EXPORT: "300"
 CLANKER_INTERVAL_XMLTV_FILE: "900"
@@ -302,7 +318,7 @@ Slack is off by default. Disabling delivery clears pending notices on the
 next poll. Enabling delivery does not retroactively page for already open incidents.
 
 Use `CLANKER_PRIORITY_` with `JELLYFIN`, `JELLYFIN_GUIDE`, `EXPORT`,
-`XMLTV_FILE` or `HDHOMERUN`. Each defaults to `medium`. Low, medium and high
+`XMLTV_FILE`, `HDHOMERUN`, `NPM_ADMIN` or `NPM_PROXY`. Each defaults to `medium`. Low, medium and high
 require 4, 3 and 2 consecutive failures respectively, or 6, 4 and 3 unknowns.
 See the [mixed thresholds](../ARCHITECTURE.md#check-lifecycle). At the default
 hourly interval even a high priority failure takes two samples to open.
