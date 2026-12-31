@@ -5,6 +5,12 @@ import jellyfin from '../assets/services/jellyfin.png'
 import truenas from '../assets/services/truenas.png'
 import ubuntu from '../assets/services/ubuntu.png'
 import hdhomerun from '../assets/services/hdhomerun.png'
+import cloudflared from '../assets/services/cloudflare.svg'
+import calibre from '../assets/services/calibre.svg'
+import pihole from '../assets/services/pihole.png'
+import npm from '../assets/services/nginx.png'
+import grafana from '../assets/services/grafana.svg'
+import loki from '../assets/services/loki.png'
 import { age, displayStatus, local, serviceName } from '../display'
 import type { Service, Incident, Snapshot } from '../useSnapshot'
 import { checkLabel, groupChecks, serviceStatus } from '../serviceGroups'
@@ -15,6 +21,12 @@ const logos: Record<string, string> = {
   truenas,
   ubuntu,
   hdhomerun,
+  cloudflared,
+  pihole,
+  npm,
+  grafana,
+  loki,
+  calibre,
 }
 
 function HistoryStrip({ service }: { service: Service }) {

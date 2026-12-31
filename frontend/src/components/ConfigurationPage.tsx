@@ -124,7 +124,7 @@ export function ConfigurationPage({ data }: { data: Snapshot }) {
             <Setting label="TrueNAS · Jellyfin redeploy" value={data.redeploy} />
           </dl>
           <small>
-            Active or paused playback blocks redeployment. DVR recordings are not checked.
+            Active or paused playback and DVR recordings in progress or starting within 30 minutes block redeployment.
           </small>
           <Diagnostics tools={config.tools} />
         </section>

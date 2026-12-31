@@ -6,6 +6,8 @@ import { fileURLToPath, URL } from 'node:url'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+  // The server's CSP allows images from 'self' only, so never inline assets as data: URIs.
+  build: { assetsInlineLimit: 0 },
   server: {
     host: '127.0.0.1',
     proxy: {
