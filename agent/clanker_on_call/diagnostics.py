@@ -48,6 +48,10 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
         service = "Loki"
     if name == "get_cloudflared_health":
         service = "Cloudflare API"
+    if name == "get_pihole_dns":
+        service = "Pi-hole DNS"
+    if name == "get_pihole_stats":
+        service = "Pi-hole API"
     if name == "get_calibre_web_health":
         service = "Calibre-Web"
     if name.startswith("get_truenas_"):
@@ -91,6 +95,15 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
     if name == "get_grafana_health":
         version = f", version {data['version']}" if data.get("version") else ""
         return data.get("healthy") is True, ("Database OK" if data.get("healthy") else "Database failing") + version
+    if name == "get_pihole_dns":
+        parts = ["pi.hole answered" if data.get("local_ok") else "pi.hole not answered",
+                 "upstream resolving" if data.get("upstream_ok") else "upstream not resolving"]
+        if data.get("blocking_ok") is not None:
+            parts.append("blocking effective" if data["blocking_ok"] else "test domain not blocked")
+        return data.get("healthy") is True, ", ".join(parts)
+    if name == "get_pihole_stats":
+        return data.get("healthy") is True, (f"Blocking {data['blocking']}, {data['list_domains']} list domains, "
+                                             f"{data['percent_blocked']:g}% blocked")
     if name == "get_cloudflared_health":
         count = data["edge_connections"]
         noun = "edge connection" if count == 1 else "edge connections"

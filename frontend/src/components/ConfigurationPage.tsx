@@ -35,6 +35,7 @@ const services: Record<string, string> = {
   loki: 'Loki',
   cloudflared: 'Cloudflare Tunnel',
   calibre: 'Calibre-Web',
+  pihole: 'Pi-hole',
   export: 'Ubuntu',
   xmltv: 'TrueNAS',
 }

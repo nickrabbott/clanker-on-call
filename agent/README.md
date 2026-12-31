@@ -62,6 +62,25 @@ report Unhealthy. A missing configured pool, no pools or an unrecognized state
 yields UNKNOWN. Results include name, state, health flag, percent used and the
 last scrub or resilver. Disk serials, paths and topology are excluded.
 
+Set `PIHOLE_IP` to enable the `pihole` check and `get_pihole_dns`. It needs
+no credentials. The probe sends real DNS queries over UDP to port 53:
+`pi.hole`, which Pi-hole answers itself, proves FTL is serving, and
+`PIHOLE_TEST_DOMAIN` (default `example.com`) proves upstream forwarding. An
+optional `PIHOLE_BLOCKED_DOMAIN` must come back blocked (NXDOMAIN, an empty
+answer, `0.0.0.0` or the Pi-hole's own address). An unanswered `pi.hole`
+yields UNKNOWN. Local answers without upstream resolution fail as Degraded.
+
+Set `PIHOLE_API_VERSION` to `5` or `6` to add the `pihole-blocking` check
+and `get_pihole_stats`. A Pi-hole without a web password needs nothing else.
+Otherwise set `PIHOLE_PASSWORD` or `_FILE`. For v5 use the API token from
+Settings → API. v5 sends it in the URL, so the Pi-hole's own web server may
+log it. For v6 use an app password. Each v6 poll logs in, reads and logs out. Neither version offers read-only
+credentials, and the agent only reads. The API defaults to `http://PIHOLE_IP`.
+Set `PIHOLE_API_URL` to override it. The check fails when blocking is not
+enabled, the blocklist has no domains, or the blocklist is older than
+`PIHOLE_GRAVITY_MAX_DAYS` (default 14). Counts cover today on v5 and the last
+24 hours on v6. Query logs, clients and top domains are never requested.
+
 cloudflared only connects outbound, so the tunnel is observed through the
 Cloudflare API, which is free on every plan. Set `CLOUDFLARE_ACCOUNT_ID`,
 `CLOUDFLARE_TUNNEL_ID` and `CLOUDFLARE_API_TOKEN` (or `_FILE`) to enable the
@@ -310,6 +329,8 @@ CLANKER_INTERVAL_HDHOMERUN: "60"
 CLANKER_INTERVAL_NPM_ADMIN: "300"
 CLANKER_INTERVAL_GRAFANA: "300"
 CLANKER_INTERVAL_CLOUDFLARED: "60"
+CLANKER_INTERVAL_PIHOLE: "60"
+CLANKER_INTERVAL_PIHOLE_BLOCKING: "300"
 CLANKER_INTERVAL_CALIBRE_WEB: "300"
 CLANKER_INTERVAL_TRUENAS_POOLS: "300"
 CLANKER_INTERVAL_LOKI: "300"
@@ -362,7 +383,7 @@ Slack is off by default. Disabling delivery clears pending notices on the
 next poll. Enabling delivery does not retroactively page for already open incidents.
 
 Use `CLANKER_PRIORITY_` with `JELLYFIN`, `JELLYFIN_GUIDE`, `EXPORT`,
-`XMLTV_FILE`, `HDHOMERUN`, `NPM_ADMIN`, `NPM_PROXY`, `GRAFANA`, `LOKI`, `TRUENAS_POOLS`, `CLOUDFLARED` or `CALIBRE_WEB`. Each defaults to `medium`. Low, medium and high
+`XMLTV_FILE`, `HDHOMERUN`, `NPM_ADMIN`, `NPM_PROXY`, `GRAFANA`, `LOKI`, `TRUENAS_POOLS`, `CLOUDFLARED`, `CALIBRE_WEB`, `PIHOLE` or `PIHOLE_BLOCKING`. Each defaults to `medium`. Low, medium and high
 require 4, 3 and 2 consecutive failures respectively, or 6, 4 and 3 unknowns.
 See the [mixed thresholds](../ARCHITECTURE.md#check-lifecycle). At the default
 hourly interval even a high priority failure takes two samples to open.

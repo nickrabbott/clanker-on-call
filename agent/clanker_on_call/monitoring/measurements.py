@@ -24,6 +24,9 @@ LABELS = {
     "cert_days": "certificate validity",
     "pool_used": "fullest pool",
     "edge_connections": "edge connections",
+    "percent_blocked": "queries blocked",
+    "list_domains": "blocklist domains",
+    "gravity_age": "blocklist age",
 }
 
 

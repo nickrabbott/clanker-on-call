@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, PositiveInt
 
 from clanker_on_call.monitoring.checks.export import ExportCheck
 from clanker_on_call.monitoring.checks.guide import GuideCheck
-from clanker_on_call.monitoring.checks.health import CalibreWebProbe, CloudflaredProbe, GrafanaProbe, HdHomerunProbe, JellyfinProbe, LokiProbe, NpmAdminProbe, NpmProxyProbe, TrueNasPoolsProbe, TrueNasProbe, UbuntuMcpProbe, TrueNasVmsProbe
+from clanker_on_call.monitoring.checks.health import CalibreWebProbe, CloudflaredProbe, GrafanaProbe, HdHomerunProbe, JellyfinProbe, LokiProbe, NpmAdminProbe, PiholeBlockingProbe, PiholeDnsProbe, NpmProxyProbe, TrueNasPoolsProbe, TrueNasProbe, UbuntuMcpProbe, TrueNasVmsProbe
 from clanker_on_call.monitoring.checks.runner import Check
 from clanker_on_call.monitoring.scheduler import Schedule
 from clanker_on_call.services.hdhomerun import HdHomerunClient
@@ -20,6 +20,7 @@ from clanker_on_call.services.nginx import NpmClient
 from clanker_on_call.services.calibre import CalibreWebClient
 from clanker_on_call.services.cloudflared import CloudflareTunnelClient
 from clanker_on_call.services.observability import GrafanaClient, LokiClient
+from clanker_on_call.services.pihole import PiholeApi, PiholeDns
 from clanker_on_call.services.truenas import TrueNasClient
 from clanker_on_call.tools import truenas
 from clanker_on_call.services.vm import UbuntuMcpClient
@@ -36,6 +37,7 @@ from clanker_on_call.tools.jellyfin import (
 from clanker_on_call.tools.nginx import NpmAdminHealthTool, NpmProxyHealthTool
 from clanker_on_call.tools.homelab import CalibreWebHealthTool, CloudflaredReadyTool
 from clanker_on_call.tools.observability import GrafanaHealthTool, LokiReadyTool
+from clanker_on_call.tools.pihole import PiholeDnsTool, PiholeStatsTool
 from clanker_on_call.tools.registry import Registry, Tool, ToolSpec
 from clanker_on_call.tools.xmltv import ExportLogsTool, XmltvCoverageTool, XmltvStatus
 
@@ -43,7 +45,7 @@ from clanker_on_call.tools.xmltv import ExportLogsTool, XmltvCoverageTool, Xmltv
 DEFAULT_DAILY_RUNS = "20"
 CONFIRMATION_SECONDS = {
     "ubuntu-mcp": 30, "truenas-vms": 30,
-    "jellyfin": 15, "jellyfin-external": 15, "truenas": 30, "truenas-pools": 60, "hdhomerun": 15, "npm-admin": 30, "npm-proxy": 15, "grafana": 30, "loki": 30, "cloudflared": 15, "calibre-web": 30, "export": 30, "xmltv-file": 60, "jellyfin-guide": 60,
+    "jellyfin": 15, "jellyfin-external": 15, "truenas": 30, "truenas-pools": 60, "hdhomerun": 15, "npm-admin": 30, "npm-proxy": 15, "grafana": 30, "loki": 30, "cloudflared": 15, "calibre-web": 30, "pihole": 15, "pihole-blocking": 60, "export": 30, "xmltv-file": 60, "jellyfin-guide": 60,
 }
 
 
@@ -108,6 +110,43 @@ def lan_origin(setting: str) -> str:
     if not match or not 1 <= int(match[1] or 80) <= 65535 or len(value) > 268:
         raise SettingError(f"{setting} must be an HTTP or HTTPS origin without a path")
     return value.rstrip("/")
+
+
+def _dns_name(setting: str, default: str) -> str | None:
+    value = get_setting(setting, default).strip().lower().rstrip(".")
+    if not value:
+        return None
+    label = r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?"
+    if len(value) > 253 or not re.fullmatch(rf"{label}(?:\.{label})+", value, re.ASCII):
+        raise SettingError(f"{setting} must be a DNS name")
+    return value
+
+
+def load_pihole() -> tuple[PiholeDns, PiholeApi | None] | None:
+    """PIHOLE_IP enables DNS checks. PIHOLE_API_VERSION enables statistics. The password is optional."""
+    if not (ip := get_setting("PIHOLE_IP", "")):
+        return None
+    try:
+        address = str(IPv4Address(ip))
+    except ValueError:
+        raise SettingError("PIHOLE_IP must be an IPv4 address") from None
+    dns = PiholeDns(address, _dns_name("PIHOLE_TEST_DOMAIN", "example.com") or "example.com",
+                    _dns_name("PIHOLE_BLOCKED_DOMAIN", ""))
+    version = get_setting("PIHOLE_API_VERSION", "")
+    if not version:
+        return dns, None
+    if version not in ("5", "6"):
+        raise SettingError("PIHOLE_API_VERSION must be 5 or 6")
+    # A Pi-hole without a web password serves its API without credentials.
+    password = get_setting("PIHOLE_PASSWORD", "") or None
+    origin = lan_origin("PIHOLE_API_URL") or f"http://{address}"
+    try:
+        days = float(get_setting("PIHOLE_GRAVITY_MAX_DAYS", "14"))
+    except ValueError:
+        days = -1
+    if not 1 <= days <= 365:
+        raise SettingError("PIHOLE_GRAVITY_MAX_DAYS must be between 1 and 365")
+    return dns, PiholeApi(origin, password, days, int(version))
 
 
 def load_cloudflare_tunnel() -> CloudflareTunnelClient | None:
@@ -268,6 +307,11 @@ def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
     if loki_origin := lan_origin("LOKI_URL"):
         loki = LokiClient(loki_origin)
         factories[LokiReadyTool.spec] = lambda: LokiReadyTool(loki)
+    if pihole := load_pihole():
+        pihole_dns, pihole_api = pihole
+        factories[PiholeDnsTool.spec] = lambda: PiholeDnsTool(pihole_dns)
+        if pihole_api:
+            factories[PiholeStatsTool.spec] = lambda: PiholeStatsTool(pihole_api)
     if tunnel := load_cloudflare_tunnel():
         factories[CloudflaredReadyTool.spec] = lambda: CloudflaredReadyTool(tunnel)
     if calibre_origin := lan_origin("CALIBRE_WEB_URL"):
@@ -316,6 +360,10 @@ def load_checks() -> list[Check]:
         checks.append(GrafanaProbe(GrafanaClient(grafana_origin)))
     if loki_origin := lan_origin("LOKI_URL"):
         checks.append(LokiProbe(LokiClient(loki_origin)))
+    if pihole := load_pihole():
+        checks.append(PiholeDnsProbe(pihole[0]))
+        if pihole[1]:
+            checks.append(PiholeBlockingProbe(pihole[1]))
     if tunnel := load_cloudflare_tunnel():
         checks.append(CloudflaredProbe(tunnel))
     if calibre_origin := lan_origin("CALIBRE_WEB_URL"):

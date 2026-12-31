@@ -23,6 +23,8 @@ CHECKS = {
     "hdhomerun": ("HDHomeRun", "Check device reachability and tuner discovery."),
     "cloudflared": ("Cloudflare Tunnel", "Check the cloudflared container, outbound internet access and the tunnel in the Cloudflare dashboard. External routes may be unreachable."),
     "calibre-web": ("Calibre-Web", "Check the Calibre-Web Automated container and its library mount."),
+    "pihole": ("Pi-hole DNS", "Check the Pi-hole host, the FTL service and upstream DNS. Clients may fail to resolve names."),
+    "pihole-blocking": ("Pi-hole blocking", "Check whether blocking was paused and whether the blocklist update (gravity) is running."),
     "grafana": ("Grafana", "Check the Grafana container and its database. Dashboards and alerting may be unavailable."),
     "loki": ("Loki", "Check the Loki container, storage and readiness. Log queries and ingestion may be unavailable."),
     "npm-admin": ("NPM admin", "Check the Nginx Proxy Manager container and admin port. Proxied routes may still work."),

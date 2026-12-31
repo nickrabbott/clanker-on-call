@@ -17,6 +17,8 @@ const names: Record<string, string> = {
   loki: 'Loki',
   cloudflared: 'Cloudflare Tunnel',
   'calibre-web': 'Calibre-Web',
+  pihole: 'Pi-hole DNS',
+  'pihole-blocking': 'Pi-hole blocking',
 }
 export function serviceName(key: string) {
   return names[key] ?? key

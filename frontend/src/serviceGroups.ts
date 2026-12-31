@@ -16,6 +16,7 @@ const groups = [
   { id: 'loki', title: 'Loki', checks: ['loki'] },
   { id: 'cloudflared', title: 'Cloudflare Tunnel', checks: ['cloudflared'] },
   { id: 'calibre', title: 'Calibre-Web', checks: ['calibre-web'] },
+  { id: 'pihole', title: 'Pi-hole', checks: ['pihole', 'pihole-blocking'] },
 ]
 
 const labels = new Map([
@@ -35,6 +36,8 @@ const labels = new Map([
   ['loki', 'Readiness'],
   ['cloudflared', 'Edge connections'],
   ['calibre-web', 'Reachability'],
+  ['pihole', 'DNS resolution'],
+  ['pihole-blocking', 'Blocking'],
 ])
 
 export function checkLabel(name: string) {
@@ -59,7 +62,7 @@ export function groupChecks(cards: Service[]) {
   return result
 }
 
-const availability = new Set(['jellyfin', 'truenas', 'hdhomerun', 'npm-proxy', 'grafana', 'loki', 'cloudflared', 'calibre-web'])
+const availability = new Set(['jellyfin', 'truenas', 'hdhomerun', 'npm-proxy', 'grafana', 'loki', 'cloudflared', 'calibre-web', 'pihole'])
 
 export function serviceStatus(checks: Service[], now: number) {
   const failed = checks.filter((check) => displayStatus(check, now) === 'failing')

@@ -8,6 +8,7 @@ from clanker_on_call.services.nginx import NpmClient
 from clanker_on_call.services.calibre import CalibreWebClient
 from clanker_on_call.services.cloudflared import CloudflareTunnelClient
 from clanker_on_call.services.observability import GrafanaClient, LokiClient
+from clanker_on_call.services.pihole import PiholeApi, PiholeDns
 
 
 class HdHomerunProbe:
@@ -132,6 +133,60 @@ class CalibreWebProbe:
         state = "Login page served" if evidence["healthy"] else f"HTTP {evidence['status_code']}"
         summary = f"{state} · {evidence['duration_ms']} ms"
         return Reading(evidence["healthy"], summary, (Measurement("latency", evidence["duration_ms"], "ms"),))
+
+
+class PiholeDnsProbe:
+    """Local answer proves FTL. Upstream and optional blocking answers prove the rest."""
+
+    name = "pihole"
+
+    def __init__(self, client: PiholeDns):
+        self.client = client
+
+    def check(self) -> Reading:
+        evidence = self.client.probe_dns()
+        if evidence["healthy"] is None:
+            raise RuntimeError(evidence["error"])
+        if not evidence["local_ok"]:
+            return Reading(False, "pi.hole not answered", (), "Unhealthy")
+        parts = []
+        measurements = ()
+        if evidence["upstream_ok"]:
+            parts.append(f"Upstream resolving · {evidence['upstream_ms']:g} ms")
+            measurements = (Measurement("latency", evidence["upstream_ms"], "ms"),)
+        else:
+            parts.append("Upstream not resolving")
+        if evidence["blocking_ok"] is True:
+            parts.append("blocking effective")
+        elif evidence["blocking_ok"] is False:
+            parts.append("test domain not blocked")
+        condition = "Healthy" if evidence["healthy"] else "Degraded"
+        return Reading(evidence["healthy"], " · ".join(parts), measurements, condition)
+
+
+class PiholeBlockingProbe:
+    """Blocking enabled with fresh lists. A paused or stale Pi-hole still answers DNS."""
+
+    name = "pihole-blocking"
+
+    def __init__(self, client: PiholeApi):
+        self.client = client
+
+    def check(self) -> Reading:
+        evidence = self.client.stats()
+        if evidence["healthy"] is None:
+            raise RuntimeError(evidence["error"])
+        age = evidence["gravity_age_days"]
+        lists = "lists never built" if age is None else f"lists {age:g} d old"
+        summary = (f"Blocking {evidence['blocking']} · {evidence['list_domains']:,} list domains · "
+                   f"{evidence['percent_blocked']:g}% blocked ({evidence['window']}) · {lists}")
+        measurements = [Measurement("percent_blocked", evidence["percent_blocked"], "%"),
+                        Measurement("list_domains", evidence["list_domains"], "count", target=1, direction="min")]
+        if age is not None:
+            measurements.append(Measurement("gravity_age", age, "d", target=evidence["gravity_max_days"],
+                                            direction="max"))
+        condition = "Healthy" if evidence["healthy"] else "Degraded"
+        return Reading(evidence["healthy"], summary, tuple(measurements), condition)
 
 
 class JellyfinProbe:

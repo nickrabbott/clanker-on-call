@@ -367,12 +367,12 @@ TrueNAS owns API health, VM inventory, ZFS pools and XMLTV coverage on shared st
 guide coverage. HDHomeRun owns tuner discovery. Nginx Proxy Manager owns
 its admin API and proxy handshake. Grafana and Loki each own their health
 endpoint. cloudflared owns tunnel status as reported by the Cloudflare API and Calibre-Web owns its
-login page reachability. Only configured checks
+login page reachability. Pi-hole owns DNS resolution and blocking. Only configured checks
 participate in aggregation.
 The overview counts individual checks. Schedules, history, policies and
 incident IDs remain independent, so one outage may still open several incidents.
 
-A fresh failed availability probe (Jellyfin API, TrueNAS API, tuner discovery, NPM proxy handshake, Grafana, Loki, cloudflared or Calibre-Web)
+A fresh failed availability probe (Jellyfin API, TrueNAS API, tuner discovery, NPM proxy handshake, Grafana, Loki, cloudflared, Calibre-Web or Pi-hole DNS)
 takes precedence and displays Down. Other fresh failures display Degraded.
 With no confirmed failure, missing, overdue or inconclusive observations
 display Unknown. Healthy requires every configured child to pass. The TrueNAS VM check
