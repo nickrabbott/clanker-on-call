@@ -12,6 +12,8 @@ const names: Record<string, string> = {
   hdhomerun: 'HDHomeRun',
   'npm-admin': 'NPM admin',
   'npm-proxy': 'NPM proxy',
+  grafana: 'Grafana',
+  loki: 'Loki',
 }
 export function serviceName(key: string) {
   return names[key] ?? key

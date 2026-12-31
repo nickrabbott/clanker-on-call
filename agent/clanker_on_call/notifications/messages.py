@@ -20,6 +20,8 @@ CHECKS = {
     "export": ("Ubuntu export", "Check the export timer, last run and NFS mount."),
     "truenas": ("TrueNAS", "Check API connectivity and TLS identity."),
     "hdhomerun": ("HDHomeRun", "Check device reachability and tuner discovery."),
+    "grafana": ("Grafana", "Check the Grafana container and its database. Dashboards and alerting may be unavailable."),
+    "loki": ("Loki", "Check the Loki container, storage and readiness. Log queries and ingestion may be unavailable."),
     "npm-admin": ("NPM admin", "Check the Nginx Proxy Manager container and admin port. Proxied routes may still work."),
     "npm-proxy": ("NPM proxy", "Check the NPM container, port 443, the proxy host entry and certificate renewal."),
 }

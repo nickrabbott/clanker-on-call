@@ -12,6 +12,8 @@ const groups = [
   { id: 'truenas', title: 'TrueNAS', checks: ['truenas', 'truenas-vms', 'xmltv-file'] },
   { id: 'hdhomerun', title: 'HDHomeRun', checks: ['hdhomerun'] },
   { id: 'npm', title: 'Nginx Proxy Manager', checks: ['npm-proxy', 'npm-admin'] },
+  { id: 'grafana', title: 'Grafana', checks: ['grafana'] },
+  { id: 'loki', title: 'Loki', checks: ['loki'] },
 ]
 
 const labels = new Map([
@@ -26,6 +28,8 @@ const labels = new Map([
   ['hdhomerun', 'Tuner discovery'],
   ['npm-proxy', 'Proxy TLS'],
   ['npm-admin', 'Admin API'],
+  ['grafana', 'API health'],
+  ['loki', 'Readiness'],
 ])
 
 export function checkLabel(name: string) {
@@ -50,7 +54,7 @@ export function groupChecks(cards: Service[]) {
   return result
 }
 
-const availability = new Set(['jellyfin', 'truenas', 'hdhomerun', 'npm-proxy'])
+const availability = new Set(['jellyfin', 'truenas', 'hdhomerun', 'npm-proxy', 'grafana', 'loki'])
 
 export function serviceStatus(checks: Service[], now: number) {
   const failed = checks.filter((check) => displayStatus(check, now) === 'failing')

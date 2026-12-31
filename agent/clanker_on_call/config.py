@@ -11,12 +11,13 @@ from pydantic import BaseModel, ConfigDict, PositiveInt
 
 from clanker_on_call.monitoring.checks.export import ExportCheck
 from clanker_on_call.monitoring.checks.guide import GuideCheck
-from clanker_on_call.monitoring.checks.health import HdHomerunProbe, JellyfinProbe, NpmAdminProbe, NpmProxyProbe, TrueNasProbe, UbuntuMcpProbe, TrueNasVmsProbe
+from clanker_on_call.monitoring.checks.health import GrafanaProbe, HdHomerunProbe, JellyfinProbe, LokiProbe, NpmAdminProbe, NpmProxyProbe, TrueNasProbe, UbuntuMcpProbe, TrueNasVmsProbe
 from clanker_on_call.monitoring.checks.runner import Check
 from clanker_on_call.monitoring.scheduler import Schedule
 from clanker_on_call.services.hdhomerun import HdHomerunClient
 from clanker_on_call.services.jellyfin import JellyfinClient, JellyfinExternal
 from clanker_on_call.services.nginx import NpmClient
+from clanker_on_call.services.observability import GrafanaClient, LokiClient
 from clanker_on_call.services.truenas import TrueNasClient
 from clanker_on_call.tools import truenas
 from clanker_on_call.services.vm import UbuntuMcpClient
@@ -30,6 +31,7 @@ from clanker_on_call.tools.jellyfin import (
     JellyfinRefreshStatusTool,
 )
 from clanker_on_call.tools.nginx import NpmAdminHealthTool, NpmProxyHealthTool
+from clanker_on_call.tools.observability import GrafanaHealthTool, LokiReadyTool
 from clanker_on_call.tools.registry import Registry, Tool, ToolSpec
 from clanker_on_call.tools.xmltv import ExportLogsTool, XmltvCoverageTool, XmltvStatus
 
@@ -37,7 +39,7 @@ from clanker_on_call.tools.xmltv import ExportLogsTool, XmltvCoverageTool, Xmltv
 DEFAULT_DAILY_RUNS = "20"
 CONFIRMATION_SECONDS = {
     "ubuntu-mcp": 30, "truenas-vms": 30,
-    "jellyfin": 15, "jellyfin-external": 15, "truenas": 30, "hdhomerun": 15, "npm-admin": 30, "npm-proxy": 15, "export": 30, "xmltv-file": 60, "jellyfin-guide": 60,
+    "jellyfin": 15, "jellyfin-external": 15, "truenas": 30, "hdhomerun": 15, "npm-admin": 30, "npm-proxy": 15, "grafana": 30, "loki": 30, "export": 30, "xmltv-file": 60, "jellyfin-guide": 60,
 }
 
 
@@ -89,6 +91,18 @@ def https_origin(setting: str) -> str:
     match = re.fullmatch(rf"https://{label}(?:\.{label})*(?::([0-9]{{1,5}}))?/?", value, re.I | re.ASCII)
     if not match or not 1 <= int(match[1] or 443) <= 65535 or len(value) > 268:
         raise SettingError(f"{setting} must be an HTTPS origin without a path")
+    return value.rstrip("/")
+
+
+def lan_origin(setting: str) -> str:
+    """Accept a bare HTTP or HTTPS origin for a LAN service. No path, query or credentials."""
+    value = get_setting(setting, "")
+    if not value:
+        return ""
+    label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    match = re.fullmatch(rf"https?://{label}(?:\.{label})*(?::([0-9]{{1,5}}))?/?", value, re.I | re.ASCII)
+    if not match or not 1 <= int(match[1] or 80) <= 65535 or len(value) > 268:
+        raise SettingError(f"{setting} must be an HTTP or HTTPS origin without a path")
     return value.rstrip("/")
 
 
@@ -212,6 +226,13 @@ def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
         factories[truenas.UPDATES] = lambda: truenas.TrueNasTool(truenas.UPDATES, nas().updates)
     if tuner := load_hdhomerun():
         factories[HdHomerunHealthTool.spec] = lambda: HdHomerunHealthTool(tuner)
+    # Distinct names: the lambdas above read their variables when called, not when defined.
+    if grafana_origin := lan_origin("GRAFANA_URL"):
+        grafana = GrafanaClient(grafana_origin)
+        factories[GrafanaHealthTool.spec] = lambda: GrafanaHealthTool(grafana)
+    if loki_origin := lan_origin("LOKI_URL"):
+        loki = LokiClient(loki_origin)
+        factories[LokiReadyTool.spec] = lambda: LokiReadyTool(loki)
     if npm := load_npm():
         factories[NpmAdminHealthTool.spec] = lambda: NpmAdminHealthTool(npm)
         if npm.server_name:
@@ -251,6 +272,10 @@ def load_checks() -> list[Check]:
         checks.append(JellyfinProbe(JellyfinExternal(origin), "jellyfin-external"))
     if tuner := load_hdhomerun():
         checks.append(HdHomerunProbe(tuner))
+    if grafana_origin := lan_origin("GRAFANA_URL"):
+        checks.append(GrafanaProbe(GrafanaClient(grafana_origin)))
+    if loki_origin := lan_origin("LOKI_URL"):
+        checks.append(LokiProbe(LokiClient(loki_origin)))
     if npm := load_npm():
         checks.append(NpmAdminProbe(npm))
         if npm.server_name:

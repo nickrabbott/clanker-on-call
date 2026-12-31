@@ -42,6 +42,10 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
     service = "HDHomeRun" if name == "get_hdhomerun_health" else "Jellyfin"
     if name.startswith("get_npm_"):
         service = "Nginx Proxy Manager"
+    if name == "get_grafana_health":
+        service = "Grafana"
+    if name == "get_loki_health":
+        service = "Loki"
     if name.startswith("get_truenas_"):
         service = "TrueNAS"
         if not data.get("error"):
@@ -76,6 +80,11 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
         }.get(data.get("code"), "Service read failed (check connectivity and permissions)")
     if name == "get_hdhomerun_health":
         return data.get("healthy") is True, f"{data['tuner_count']} tuners reported"
+    if name == "get_grafana_health":
+        version = f", version {data['version']}" if data.get("version") else ""
+        return data.get("healthy") is True, ("Database OK" if data.get("healthy") else "Database failing") + version
+    if name == "get_loki_health":
+        return data.get("healthy") is True, "Ready" if data.get("healthy") else "Not ready"
     if name == "get_npm_admin_health":
         version = f", version {data['version']}" if data.get("version") else ""
         return data.get("healthy") is True, ("Status OK" if data.get("healthy") else "Status not OK") + version

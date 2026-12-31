@@ -31,6 +31,8 @@ const services: Record<string, string> = {
   truenas: 'TrueNAS',
   hdhomerun: 'HDHomeRun',
   npm: 'Nginx Proxy Manager',
+  grafana: 'Grafana',
+  loki: 'Loki',
   export: 'Ubuntu',
   xmltv: 'TrueNAS',
 }

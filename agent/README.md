@@ -52,6 +52,16 @@ proxy does not serve the hostname, or when fewer than `NPM_CERT_MIN_DAYS`
 request is sent, so an upstream outage does not fail the proxy check. Each
 service keeps its own checks. The hostname never appears in tool results.
 
+Set `GRAFANA_URL` and `LOKI_URL` to bare LAN origins such as
+`http://192.0.2.7:3000` to enable the `grafana` and `loki` checks and
+the `get_grafana_health` and `get_loki_health` tools. Neither sends
+credentials. Grafana's `/api/health` passes when its database is `ok`, and a
+503 reporting a failing database fails. Loki's `/ready` passes on `ready`, and
+a 503 fails without forwarding Loki's reason text. Other HTTP errors,
+timeouts and unrecognized responses yield UNKNOWN. HTTPS origins are verified
+against the system trust store. These checks do not test dashboards, data
+sources, alerting or whether log shippers are sending data.
+
 ```bash
 ./dev tools list
 ./dev doctor
@@ -269,6 +279,8 @@ CHECK_INTERVAL: "300"
 CLANKER_INTERVAL_JELLYFIN: "30"
 CLANKER_INTERVAL_HDHOMERUN: "60"
 CLANKER_INTERVAL_NPM_ADMIN: "300"
+CLANKER_INTERVAL_GRAFANA: "300"
+CLANKER_INTERVAL_LOKI: "300"
 CLANKER_INTERVAL_NPM_PROXY: "60"
 CLANKER_INTERVAL_UBUNTU_MCP: "300"
 CLANKER_INTERVAL_EXPORT: "300"
@@ -318,7 +330,7 @@ Slack is off by default. Disabling delivery clears pending notices on the
 next poll. Enabling delivery does not retroactively page for already open incidents.
 
 Use `CLANKER_PRIORITY_` with `JELLYFIN`, `JELLYFIN_GUIDE`, `EXPORT`,
-`XMLTV_FILE`, `HDHOMERUN`, `NPM_ADMIN` or `NPM_PROXY`. Each defaults to `medium`. Low, medium and high
+`XMLTV_FILE`, `HDHOMERUN`, `NPM_ADMIN`, `NPM_PROXY`, `GRAFANA` or `LOKI`. Each defaults to `medium`. Low, medium and high
 require 4, 3 and 2 consecutive failures respectively, or 6, 4 and 3 unknowns.
 See the [mixed thresholds](../ARCHITECTURE.md#check-lifecycle). At the default
 hourly interval even a high priority failure takes two samples to open.

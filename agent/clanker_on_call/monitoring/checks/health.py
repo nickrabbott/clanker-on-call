@@ -5,6 +5,7 @@ from clanker_on_call.monitoring.measurements import CONDITIONS, Measurement
 from clanker_on_call.services.vm import UbuntuMcpClient
 from clanker_on_call.services.hdhomerun import HdHomerunClient
 from clanker_on_call.services.nginx import NpmClient
+from clanker_on_call.services.observability import GrafanaClient, LokiClient
 
 
 class HdHomerunProbe:
@@ -61,6 +62,36 @@ class NpmProxyProbe:
         summary = (f"TLS OK · certificate {evidence['cert_days']:g} d left · "
                    f"{evidence['cert_min_days']:g} d target · {evidence['duration_ms']} ms")
         return Reading(evidence["healthy"], summary, (latency, days))
+
+
+class GrafanaProbe:
+    name = "grafana"
+
+    def __init__(self, client: GrafanaClient):
+        self.client = client
+
+    def check(self) -> Reading:
+        evidence = self.client.probe_health()
+        if evidence["healthy"] is None:
+            raise RuntimeError(evidence["error"])
+        state = "Database OK" if evidence["healthy"] else "Database failing"
+        summary = f"{state} · {evidence['duration_ms']} ms"
+        return Reading(evidence["healthy"], summary, (Measurement("latency", evidence["duration_ms"], "ms"),))
+
+
+class LokiProbe:
+    name = "loki"
+
+    def __init__(self, client: LokiClient):
+        self.client = client
+
+    def check(self) -> Reading:
+        evidence = self.client.probe_ready()
+        if evidence["healthy"] is None:
+            raise RuntimeError(evidence["error"])
+        state = "Ready" if evidence["healthy"] else "Not ready"
+        summary = f"{state} · {evidence['duration_ms']} ms"
+        return Reading(evidence["healthy"], summary, (Measurement("latency", evidence["duration_ms"], "ms"),))
 
 
 class JellyfinProbe:

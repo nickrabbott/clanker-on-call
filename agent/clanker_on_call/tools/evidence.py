@@ -21,6 +21,8 @@ FIELDS = {
     "get_truenas_apps": ("count", "code", "status_code"),
     "get_truenas_app_updates": ("count", "code", "status_code"),
     "get_hdhomerun_health": ("healthy", "reachable", "tuner_count", "status_code", "duration_ms"),
+    "get_grafana_health": ("healthy", "reachable", "database", "version", "status_code", "duration_ms", "code"),
+    "get_loki_health": ("healthy", "reachable", "status_code", "duration_ms", "code"),
     "get_npm_admin_health": ("healthy", "reachable", "version", "status_code", "duration_ms", "code"),
     "get_npm_proxy_health": ("healthy", "reachable", "cert_days", "cert_min_days", "tls_version",
                              "duration_ms", "code"),
