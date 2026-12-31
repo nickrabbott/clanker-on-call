@@ -14,6 +14,7 @@
 !frontend/src/**/*.ts
 !frontend/src/**/*.css
 !frontend/src/assets/services/*.png
+!frontend/src/assets/services/*.svg
 !frontend/public/logos/*.svg
 **/.env*
 **/*.env
