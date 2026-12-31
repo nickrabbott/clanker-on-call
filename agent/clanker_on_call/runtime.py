@@ -73,6 +73,8 @@ class Runtime:
         self.daily = positive("CLANKER_DAILY_RUNS", DEFAULT_DAILY_RUNS)
         self.checks = load_checks()
         self.service_secrets = (get_setting("JELLYFIN_API_KEY"), get_setting("VM_MCP_TOKEN"))
+        if get_setting("CLOUDFLARE_TUNNEL_ID", ""):
+            self.service_secrets += (get_setting("CLOUDFLARE_API_TOKEN"),)
         if get_setting("TRUENAS_URL", ""):
             mode = get_setting("CLANKER_RELEASE_REVIEW", "off").lower()
             if mode not in ("off", "notes", "assess"):

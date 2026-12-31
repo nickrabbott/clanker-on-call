@@ -365,12 +365,13 @@ redirects to Overview. Ubuntu owns MCP connectivity and the scheduled TV guide e
 TrueNAS owns API health, VM inventory, ZFS pools and XMLTV coverage on shared storage. Jellyfin owns API health, external HTTPS and imported
 guide coverage. HDHomeRun owns tuner discovery. Nginx Proxy Manager owns
 its admin API and proxy handshake. Grafana and Loki each own their health
-endpoint. Only configured checks
+endpoint. cloudflared owns tunnel status as reported by the Cloudflare API and Calibre-Web owns its
+login page reachability. Only configured checks
 participate in aggregation.
 The overview counts individual checks. Schedules, history, policies and
 incident IDs remain independent, so one outage may still open several incidents.
 
-A fresh failed availability probe (Jellyfin API, TrueNAS API, tuner discovery, NPM proxy handshake, Grafana or Loki)
+A fresh failed availability probe (Jellyfin API, TrueNAS API, tuner discovery, NPM proxy handshake, Grafana, Loki, cloudflared or Calibre-Web)
 takes precedence and displays Down. Other fresh failures display Degraded.
 With no confirmed failure, missing, overdue or inconclusive observations
 display Unknown. Healthy requires every configured child to pass. The TrueNAS VM check

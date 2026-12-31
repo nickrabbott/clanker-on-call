@@ -33,7 +33,7 @@ class GuideReads:
     names = frozenset({
         "get_jellyfin_external_health", "get_jellyfin_playback", "get_jellyfin_health", "get_jellyfin_guide_coverage", "get_jellyfin_refresh_status",
         "get_hdhomerun_health", "get_npm_admin_health", "get_npm_proxy_health",
-        "get_grafana_health", "get_loki_health", "get_truenas_vms", "get_truenas_pools", "get_truenas_health", "get_truenas_apps", "get_truenas_app_updates",
+        "get_grafana_health", "get_loki_health", "get_cloudflared_health", "get_calibre_web_health", "get_truenas_vms", "get_truenas_pools", "get_truenas_health", "get_truenas_apps", "get_truenas_app_updates",
         "get_truenas_app_status", "get_truenas_app_update_details", "get_truenas_job_status",
         "get_xmltv_coverage", "get_export_status", "get_export_logs",
     })

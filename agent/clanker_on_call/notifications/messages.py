@@ -21,6 +21,8 @@ CHECKS = {
     "export": ("Ubuntu export", "Check the export timer, last run and NFS mount."),
     "truenas": ("TrueNAS", "Check API connectivity and TLS identity."),
     "hdhomerun": ("HDHomeRun", "Check device reachability and tuner discovery."),
+    "cloudflared": ("Cloudflare Tunnel", "Check the cloudflared container, outbound internet access and the tunnel in the Cloudflare dashboard. External routes may be unreachable."),
+    "calibre-web": ("Calibre-Web", "Check the Calibre-Web Automated container and its library mount."),
     "grafana": ("Grafana", "Check the Grafana container and its database. Dashboards and alerting may be unavailable."),
     "loki": ("Loki", "Check the Loki container, storage and readiness. Log queries and ingestion may be unavailable."),
     "npm-admin": ("NPM admin", "Check the Nginx Proxy Manager container and admin port. Proxied routes may still work."),

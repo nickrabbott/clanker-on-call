@@ -15,6 +15,8 @@ const names: Record<string, string> = {
   'npm-proxy': 'NPM proxy',
   grafana: 'Grafana',
   loki: 'Loki',
+  cloudflared: 'Cloudflare Tunnel',
+  'calibre-web': 'Calibre-Web',
 }
 export function serviceName(key: string) {
   return names[key] ?? key

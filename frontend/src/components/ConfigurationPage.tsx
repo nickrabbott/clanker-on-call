@@ -33,6 +33,8 @@ const services: Record<string, string> = {
   npm: 'Nginx Proxy Manager',
   grafana: 'Grafana',
   loki: 'Loki',
+  cloudflared: 'Cloudflare Tunnel',
+  calibre: 'Calibre-Web',
   export: 'Ubuntu',
   xmltv: 'TrueNAS',
 }

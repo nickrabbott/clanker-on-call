@@ -185,6 +185,8 @@ def test_real_catalog_uses_local_guide_and_no_writes(monkeypatch, tmp_path):
                         "HDHOMERUN_IP": "192.0.2.1",
                         "NPM_IP": "192.0.2.5", "NPM_TLS_SERVER_NAME": "proxy.invalid",
                         "GRAFANA_URL": "http://192.0.2.7:3000", "LOKI_URL": "http://192.0.2.7:3100",
+                        "CLOUDFLARE_ACCOUNT_ID": "0" * 32, "CLOUDFLARE_TUNNEL_ID": "00000000-0000-0000-0000-000000000000",
+                        "CLOUDFLARE_API_TOKEN": "fake", "CALIBRE_WEB_URL": "http://192.0.2.9:8083",
                         "JELLYFIN_API_HOST": "unused", "JELLYFIN_API_KEY": "test",
                         "JELLYFIN_EXTERNAL_URL": "https://proxy.invalid",
                         "VM_MCP_URL": "http://unused", "VM_MCP_TOKEN": "test",

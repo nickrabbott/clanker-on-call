@@ -62,6 +62,25 @@ report Unhealthy. A missing configured pool, no pools or an unrecognized state
 yields UNKNOWN. Results include name, state, health flag, percent used and the
 last scrub or resilver. Disk serials, paths and topology are excluded.
 
+cloudflared only connects outbound, so the tunnel is observed through the
+Cloudflare API, which is free on every plan. Set `CLOUDFLARE_ACCOUNT_ID`,
+`CLOUDFLARE_TUNNEL_ID` and `CLOUDFLARE_API_TOKEN` (or `_FILE`) to enable the
+`cloudflared` check and `get_cloudflared_health`. Create the token under
+My Profile → API Tokens with only Account → Cloudflare Tunnel → Read for
+that account. The check requests the fixed tunnel endpoint once per interval,
+far below Cloudflare's API rate limit. A healthy tunnel passes. Degraded
+fails with condition Degraded, and down or inactive fail as Unhealthy.
+Active edge connections are a measurement with a target of at least one.
+The public origin IP, data center codes, tunnel name and connector details
+are never returned, and the token is redacted. The check does not test
+Cloudflare Access, DNS or proxied applications.
+
+Set `CALIBRE_WEB_URL` to the direct Calibre-Web Automated origin to enable
+the `calibre-web` check and `get_calibre_web_health`. Calibre-Web has no
+health endpoint, so the check reads `/login` without credentials. It passes
+on HTTP 200 with a page that identifies Calibre-Web and fails on a 5xx
+response. Other responses, timeouts and refused connections yield UNKNOWN.
+
 Set `GRAFANA_URL` and `LOKI_URL` to bare LAN origins such as
 `http://192.0.2.7:3000` to enable the `grafana` and `loki` checks and
 the `get_grafana_health` and `get_loki_health` tools. Neither sends
@@ -290,6 +309,8 @@ CLANKER_INTERVAL_JELLYFIN: "30"
 CLANKER_INTERVAL_HDHOMERUN: "60"
 CLANKER_INTERVAL_NPM_ADMIN: "300"
 CLANKER_INTERVAL_GRAFANA: "300"
+CLANKER_INTERVAL_CLOUDFLARED: "60"
+CLANKER_INTERVAL_CALIBRE_WEB: "300"
 CLANKER_INTERVAL_TRUENAS_POOLS: "300"
 CLANKER_INTERVAL_LOKI: "300"
 CLANKER_INTERVAL_NPM_PROXY: "60"
@@ -341,7 +362,7 @@ Slack is off by default. Disabling delivery clears pending notices on the
 next poll. Enabling delivery does not retroactively page for already open incidents.
 
 Use `CLANKER_PRIORITY_` with `JELLYFIN`, `JELLYFIN_GUIDE`, `EXPORT`,
-`XMLTV_FILE`, `HDHOMERUN`, `NPM_ADMIN`, `NPM_PROXY`, `GRAFANA`, `LOKI` or `TRUENAS_POOLS`. Each defaults to `medium`. Low, medium and high
+`XMLTV_FILE`, `HDHOMERUN`, `NPM_ADMIN`, `NPM_PROXY`, `GRAFANA`, `LOKI`, `TRUENAS_POOLS`, `CLOUDFLARED` or `CALIBRE_WEB`. Each defaults to `medium`. Low, medium and high
 require 4, 3 and 2 consecutive failures respectively, or 6, 4 and 3 unknowns.
 See the [mixed thresholds](../ARCHITECTURE.md#check-lifecycle). At the default
 hourly interval even a high priority failure takes two samples to open.

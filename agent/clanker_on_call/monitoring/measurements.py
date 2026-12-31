@@ -23,6 +23,7 @@ LABELS = {
     "tuners": "tuners",
     "cert_days": "certificate validity",
     "pool_used": "fullest pool",
+    "edge_connections": "edge connections",
 }
 
 

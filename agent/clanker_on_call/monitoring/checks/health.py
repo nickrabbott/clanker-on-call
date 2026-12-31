@@ -5,6 +5,8 @@ from clanker_on_call.monitoring.measurements import CONDITIONS, Measurement
 from clanker_on_call.services.vm import UbuntuMcpClient
 from clanker_on_call.services.hdhomerun import HdHomerunClient
 from clanker_on_call.services.nginx import NpmClient
+from clanker_on_call.services.calibre import CalibreWebClient
+from clanker_on_call.services.cloudflared import CloudflareTunnelClient
 from clanker_on_call.services.observability import GrafanaClient, LokiClient
 
 
@@ -90,6 +92,44 @@ class LokiProbe:
         if evidence["healthy"] is None:
             raise RuntimeError(evidence["error"])
         state = "Ready" if evidence["healthy"] else "Not ready"
+        summary = f"{state} · {evidence['duration_ms']} ms"
+        return Reading(evidence["healthy"], summary, (Measurement("latency", evidence["duration_ms"], "ms"),))
+
+
+TUNNEL_CONDITIONS = {"healthy": "Healthy", "degraded": "Degraded", "down": "Unhealthy", "inactive": "Unhealthy"}
+
+
+class CloudflaredProbe:
+    """Cloudflare's view of the tunnel. Anything but healthy fails."""
+
+    name = "cloudflared"
+
+    def __init__(self, client: CloudflareTunnelClient):
+        self.client = client
+
+    def check(self) -> Reading:
+        evidence = self.client.probe_tunnel()
+        if evidence["healthy"] is None:
+            raise RuntimeError(evidence["error"])
+        count = evidence["edge_connections"]
+        status = evidence["tunnel_status"]
+        noun = "edge connection" if count == 1 else "edge connections"
+        summary = f"Tunnel {status} · {count} {noun}"
+        measurements = (Measurement("edge_connections", count, "count", target=1, direction="min"),)
+        return Reading(evidence["healthy"], summary, measurements, TUNNEL_CONDITIONS[status])
+
+
+class CalibreWebProbe:
+    name = "calibre-web"
+
+    def __init__(self, client: CalibreWebClient):
+        self.client = client
+
+    def check(self) -> Reading:
+        evidence = self.client.probe_health()
+        if evidence["healthy"] is None:
+            raise RuntimeError(evidence["error"])
+        state = "Login page served" if evidence["healthy"] else f"HTTP {evidence['status_code']}"
         summary = f"{state} · {evidence['duration_ms']} ms"
         return Reading(evidence["healthy"], summary, (Measurement("latency", evidence["duration_ms"], "ms"),))
 

@@ -46,6 +46,10 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
         service = "Grafana"
     if name == "get_loki_health":
         service = "Loki"
+    if name == "get_cloudflared_health":
+        service = "Cloudflare API"
+    if name == "get_calibre_web_health":
+        service = "Calibre-Web"
     if name.startswith("get_truenas_"):
         service = "TrueNAS"
         if not data.get("error"):
@@ -87,6 +91,12 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
     if name == "get_grafana_health":
         version = f", version {data['version']}" if data.get("version") else ""
         return data.get("healthy") is True, ("Database OK" if data.get("healthy") else "Database failing") + version
+    if name == "get_cloudflared_health":
+        count = data["edge_connections"]
+        noun = "edge connection" if count == 1 else "edge connections"
+        return data.get("healthy") is True, f"Tunnel {data['tunnel_status']}, {count} {noun}"
+    if name == "get_calibre_web_health":
+        return data.get("healthy") is True, "Login page served" if data.get("healthy") else f"HTTP {status}"
     if name == "get_loki_health":
         return data.get("healthy") is True, "Ready" if data.get("healthy") else "Not ready"
     if name == "get_npm_admin_health":
