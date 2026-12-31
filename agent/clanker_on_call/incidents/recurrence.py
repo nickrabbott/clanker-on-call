@@ -4,13 +4,13 @@ from collections import Counter
 from datetime import timedelta
 import json
 import logging
-import re
 from statistics import median
 import sqlite3
 
+from clanker_on_call.monitoring.measurements import Measurement, from_sample
+
 from .store import codec
 
-GUIDE = re.compile(r"([0-9]{1,6}\.\d{2}) h minimum · ([0-9]{1,6}(?:\.\d{1,6})?) h target · (\d{1,5}) channels")
 ACTIONS = {
     "refresh_jellyfin_guide": "Jellyfin guide refresh",
     "redeploy_jellyfin": "Jellyfin redeploy",
@@ -85,19 +85,11 @@ def with_history(summary, history):
     return summary + suffix if lines else summary
 
 
-LATENCY = re.compile(r"(?:Healthy|Unhealthy|Degraded|\d+ tuners reported) · (\d{1,8}(?:\.\d{1,6})?) ms")
-
-
-def measurement(sample):
-    """Only compare like measurements. Never forward arbitrary historical text."""
-    if sample["status"] == "unknown":
-        return None
-    detail = str(sample.get("detail"))
-    if match := GUIDE.fullmatch(detail):
-        hours, target, channels = match.groups()
-        return float(hours), "h", f"target {target} h, {channels} channels"
-    if match := LATENCY.fullmatch(detail):
-        return float(match[1]), "ms", "response time"
+def headline(sample) -> Measurement | None:
+    """A check lists its headline reading first. Never forward arbitrary historical text."""
+    measurements = from_sample(sample)
+    if measurements:
+        return measurements[0]
     return None
 
 
@@ -129,10 +121,12 @@ def baseline_for(db, current):
     text = (f"First sample: {initial['status']}. Nearest polls within 30 min of this UTC time "
             f"on {len(prior)} of 14 prior days: {counts['ok']} healthy, "
             f"{counts['failing']} failing, {counts['unknown']} unknown.")
-    metric = measurement(initial)
+    metric = headline(initial)
     if metric:
-        value, unit, label = metric
-        values = [m[0] for sample in prior if (m := measurement(sample)) and m[1:] == metric[1:]]
+        value, unit, label = metric.value, metric.unit, metric.label()
+        if metric.target is not None:
+            label += f", target {metric.target:g} {unit}"
+        values = [m.value for sample in prior if (m := headline(sample)) and m.comparable(metric)]
         if len(values) >= 3:
             low, high = min(values), max(values)
             position = "within" if low <= value <= high else "outside"

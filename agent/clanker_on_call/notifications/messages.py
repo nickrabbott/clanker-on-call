@@ -1,9 +1,11 @@
 """Concise phone-friendly summaries. Keep diagnostic payloads in the dashboard."""
 
+import json
 import re
 from datetime import UTC
 
 from clanker_on_call.incidents.models import CheckIncident, OpeningReason
+from clanker_on_call.monitoring.measurements import CONDITIONS, decode, describe
 from clanker_on_call.notifications import Notification
 from clanker_on_call.tools.sanitize import redact
 
@@ -42,6 +44,26 @@ def _measurement(detail: str) -> str:
     return " · ".join(issues)
 
 
+def _evidence(event) -> str:
+    """Prefer typed measurements. Events recorded before v0.7.0 only have display text."""
+    keys = event.keys()
+    typed = ()
+    if "measurements" in keys and event["measurements"]:
+        try:
+            typed = decode(json.loads(event["measurements"]))
+        except ValueError:
+            typed = ()
+    condition = event["condition"] if "condition" in keys and event["condition"] in CONDITIONS else None
+    parts = []
+    if condition:
+        parts.append(condition)
+    if typed:
+        parts.append(describe(typed))
+    if parts:
+        return " · ".join(parts)
+    return _measurement(event["detail"])
+
+
 def incident_notice(incident: CheckIncident, event: str, opening, recovery, origin: str) -> Notification:
     name, hint = CHECKS.get(incident.check, (incident.check, "Review the incident timeline."))
     resolved = event == "resolved"
@@ -50,10 +72,10 @@ def incident_notice(incident: CheckIncident, event: str, opening, recovery, orig
     lines = [priority + ("Recovery confirmed." if resolved else REASONS[incident.opening_reason])]
     if incident.check == "truenas" and opening and "TrueNAS certificate fingerprint mismatch" in opening["detail"]:
         lines.append("TrueNAS certificate fingerprint mismatch. Verify the certificate on the NAS.")
-    if opening and (value := _measurement(opening["detail"])):
+    if opening and (value := _evidence(opening)):
         lines.append(("At opening · " if resolved else "") + value)
     if resolved:
-        if recovery and (value := _measurement(recovery["detail"])):
+        if recovery and (value := _evidence(recovery)):
             lines.append("At recovery · " + value)
         minutes = int((when - incident.opened_at).total_seconds() // 60)
         duration = f"{minutes // 60}h {minutes % 60}m" if minutes >= 60 else f"{minutes}m"

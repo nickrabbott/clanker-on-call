@@ -2,6 +2,9 @@
 
 from datetime import datetime, timezone
 
+from clanker_on_call.monitoring.checks.runner import Reading
+from clanker_on_call.monitoring.measurements import Measurement
+
 
 class GuideCheck:
     """Works with any source that has guide_ends(channels).
@@ -23,4 +26,11 @@ class GuideCheck:
         }
         healthy = all(left >= self.min_days for left in days.values())
         shortest = min(days.values(), default=0) * 24
-        return healthy, f"{shortest:.2f} h minimum · {self.min_days * 24:g} h target · {len(days)} channels"
+        target = self.min_days * 24
+        summary = f"{shortest:.2f} h minimum · {target:g} h target · {len(days)} channels"
+        measurements = (
+            # Round like the summary so history compares the value people saw.
+            Measurement("guide_horizon", round(shortest, 2), "h", target=target, direction="min"),
+            Measurement("channels", len(days), "count"),
+        )
+        return Reading(healthy, summary, measurements)

@@ -58,6 +58,7 @@ Paths below are relative to `agent/clanker_on_call/`.
 | --- | --- |
 | `__main__.py`, `config.py` | Current polling entry point, environment settings, check wiring and validated limits |
 | `monitoring/checks/` | Existing synchronous Check protocol, runner, health, export and guide checks |
+| `monitoring/measurements.py` | Typed measurements with units, optional targets, storage codec and display |
 | `services/` | Jellyfin and optional HDHomeRun discovery reads over HTTP, XMLTV reader and Ubuntu MCP reads. Keep protocol details here. |
 | `incidents/models.py` | Stable incident identity, timestamps, initial check evidence and application-owned state |
 | `incidents/policy.py` | Resolve low, medium or high criticality into validated per-check thresholds. |
@@ -94,6 +95,26 @@ immediately and preserves incident streaks. Missed ticks never queue up.
 Only fresh samples advance incident state or wake notification retries for
 that check. The snapshot fingerprint summarizes observed failures only after
 every check reports once. Automatic admission is independent of this summary.
+
+## Measurements
+
+A check returns a `Reading` with a health flag, a display summary and typed
+measurements. Each `Measurement` has a key, a finite value, a unit and an
+optional target with a direction (`min` or `max`). The health flag stays
+authoritative. A target describes the threshold but never decides health
+on its own. The older `(healthy, summary)` tuple remains valid and carries
+no measurements. A reading can also carry a condition, the service's own
+classification from a closed vocabulary (Healthy, Degraded or Unhealthy).
+Jellyfin supplies one. An invalid measurement or condition makes the check UNKNOWN.
+
+Samples store measurements and condition in the snapshot JSON, and state-change
+events store them in `incident_events`. UNKNOWN samples store none.
+Readings compare only when key, unit and target match. A check lists its
+headline reading first. Recurrence compares that headline value, and Slack renders
+the condition followed by measurements, such as "Degraded · Response time
+950 ms", instead of forwarding service text. Rows
+written before typed measurements fall back to fixed legacy summary patterns
+until history retention removes them.
 
 ## Check lifecycle
 
@@ -267,8 +288,8 @@ reports, guidance, raw details or tool outputs enter the model through this path
 
 For each of 14 prior UTC days, the nearest sample within 30 minutes of
 the detection time contributes one status. Three sampled days are required.
-Recognized measurements also yield a range and median across at least three
-comparable days. The runtime appends context within the existing summary
+The headline measurement also yields a range and median across at least three
+comparable days with the same key, unit and target. The runtime appends context within the existing summary
 budget after binding any action to the original observation. History never
 changes admission, verification, escalation, permissions or check settings.
 

@@ -29,9 +29,9 @@ async def deliver_pending(history: History, provider: NotificationProvider, name
             """, (*key, row["attempts"]))
             if not claimed.rowcount:
                 continue
-            opening = db.execute("""SELECT priority,detail FROM incident_events
+            opening = db.execute("""SELECT priority,detail,measurements,condition FROM incident_events
                 WHERE incident=? AND event LIKE 'open · %' ORDER BY id LIMIT 1""", (row["id"],)).fetchone()
-            recovery = db.execute("""SELECT detail FROM incident_events
+            recovery = db.execute("""SELECT detail,measurements,condition FROM incident_events
                 WHERE incident=? AND event='resolved · ok'""", (row["id"],)).fetchone()
         message = incident_notice(incident, event, opening, recovery, origin)
         accepted = False

@@ -32,6 +32,7 @@ from clanker_on_call.notifications.operations import announce_deployment, delive
 from clanker_on_call.notifications.slack import SlackWebhook
 from clanker_on_call.monitoring.checks.health import TrueNasVmsProbe
 from clanker_on_call.monitoring.checks.runner import Status
+from clanker_on_call.monitoring.measurements import encode
 from clanker_on_call.monitoring.scheduler import Scheduler
 from clanker_on_call.policies.permissions import GuideReads, RemediationPolicy
 from clanker_on_call.tools.redeploy import RedeployJellyfin
@@ -321,6 +322,10 @@ class Runtime:
                     and "TrueNAS certificate fingerprint mismatch" in result.summary):
                 detail = "TrueNAS certificate fingerprint mismatch"
             sample = {"name": name, "status": result.status.value, "detail": detail}
+            if result.status != Status.UNKNOWN and result.measurements:
+                sample["measurements"] = encode(result.measurements)
+            if result.status != Status.UNKNOWN and result.condition:
+                sample["condition"] = result.condition
             states = self.history.record([sample], fingerprint, policies=policies, notify=provider is not None)
             if provider:
                 pending_delivery.add(name)

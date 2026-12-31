@@ -308,7 +308,7 @@ See the [mixed thresholds](../ARCHITECTURE.md#check-lifecycle). At the default
 hourly interval even a high priority failure takes two samples to open.
 
 Slack gets the check name, priority when recorded, short incident ID,
-UTC time, reason and selected measurements. Opening alerts suggest a
+UTC time, reason and typed measurements rendered by the application. Opening alerts suggest a
 diagnostic step. Recovery notices include elapsed time and available
 before-and-after measurements. No model call is required. Two consecutive
 healthy samples confirm recovery. An unconfirmed delivery is retried on

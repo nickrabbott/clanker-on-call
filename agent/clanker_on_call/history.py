@@ -8,7 +8,7 @@ from pathlib import Path
 
 from clanker_on_call.incidents import verification
 from clanker_on_call.incidents.recurrence import recurrence
-from clanker_on_call.incidents.store import SCHEMA, incident_summary, observe
+from clanker_on_call.incidents.store import SCHEMA, incident_summary, migrate, observe
 
 
 class History:
@@ -19,6 +19,7 @@ class History:
         self.path = path / "clanker.sqlite3"
         with self.connect() as db:
             db.executescript(SCHEMA + verification.SCHEMA)
+            migrate(db)
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS deployments (
                     environment TEXT PRIMARY KEY, version TEXT NOT NULL);

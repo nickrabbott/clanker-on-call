@@ -1,5 +1,6 @@
 """One active lifecycle per check. Write transitions with the polling snapshot."""
 
+import json
 import logging
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -11,6 +12,7 @@ from clanker_on_call.incidents.lifecycle import transition
 from clanker_on_call.incidents.models import CheckIncident, IncidentState
 from clanker_on_call.incidents.policy import IncidentPolicy
 from clanker_on_call.monitoring.checks.runner import Result, Status
+from clanker_on_call.monitoring.measurements import condition_from, encode, from_sample
 
 
 SCHEMA = """
@@ -23,7 +25,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_active_incident
 CREATE INDEX IF NOT EXISTS incident_resolution ON check_incidents(resolved);
 CREATE TABLE IF NOT EXISTS incident_events (
     id INTEGER PRIMARY KEY, incident TEXT NOT NULL REFERENCES check_incidents(id) ON DELETE CASCADE,
-    at REAL NOT NULL, event TEXT NOT NULL, detail TEXT NOT NULL, priority TEXT
+    at REAL NOT NULL, event TEXT NOT NULL, detail TEXT NOT NULL, priority TEXT,
+    measurements TEXT, condition TEXT
 );
 CREATE INDEX IF NOT EXISTS incident_timeline ON incident_events(incident,id);
 """
@@ -68,11 +71,21 @@ def observe(db, sample: dict, policy: IncidentPolicy, now: float, notify: bool):
         detail = "Check unavailable" if result.status == Status.UNKNOWN else sample.get("detail", "")[:512]
         if name == "truenas" and sample.get("detail") == "TrueNAS certificate fingerprint mismatch":
             detail = sample["detail"]
-        db.execute("""INSERT INTO incident_events(incident,at,event,detail,priority)
-                      VALUES(?,?,?,?,?)""", (str(current.id), now,
-                      f"{current.state.value} · {result.status.value}", detail, policy.priority.value))
+        typed = from_sample(sample) if "measurements" in sample else ()
+        db.execute("""INSERT INTO incident_events(incident,at,event,detail,priority,measurements,condition)
+                      VALUES(?,?,?,?,?,?,?)""", (str(current.id), now,
+                      f"{current.state.value} · {result.status.value}", detail, policy.priority.value,
+                      json.dumps(encode(typed)) if typed else None, condition_from(sample)))
     observe_verification(db, str(current.id), current.state, now, sample, notify)
     return current.state
+
+
+def migrate(db):
+    """Add columns introduced after a table was first created. Safe to repeat."""
+    columns = {row[1] for row in db.execute("PRAGMA table_info(incident_events)")}
+    for column in ("measurements", "condition"):
+        if column not in columns:
+            db.execute(f"ALTER TABLE incident_events ADD COLUMN {column} TEXT")
 
 
 def incident_summary(row):

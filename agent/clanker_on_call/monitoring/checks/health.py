@@ -1,5 +1,7 @@
 """Check that a service is up."""
 
+from clanker_on_call.monitoring.checks.runner import Reading
+from clanker_on_call.monitoring.measurements import CONDITIONS, Measurement
 from clanker_on_call.services.vm import UbuntuMcpClient
 from clanker_on_call.services.hdhomerun import HdHomerunClient
 
@@ -10,11 +12,16 @@ class HdHomerunProbe:
     def __init__(self, client: HdHomerunClient):
         self.client = client
 
-    def check(self) -> tuple[bool, str]:
+    def check(self) -> Reading:
         evidence = self.client.probe_health()
         if evidence["healthy"] is None:
             raise RuntimeError(evidence["error"])
-        return evidence["healthy"], f"{evidence['tuner_count']} tuners reported · {evidence['duration_ms']} ms"
+        summary = f"{evidence['tuner_count']} tuners reported · {evidence['duration_ms']} ms"
+        measurements = (
+            Measurement("latency", evidence["duration_ms"], "ms"),
+            Measurement("tuners", evidence["tuner_count"], "count", target=1, direction="min"),
+        )
+        return Reading(evidence["healthy"], summary, measurements)
 
 
 class JellyfinProbe:
@@ -26,11 +33,15 @@ class JellyfinProbe:
         self.name = name
         self.client = client
 
-    def check(self):
+    def check(self) -> Reading:
         evidence = self.client.probe_health()
         if evidence["healthy"] is None:
             raise RuntimeError(evidence.get("error", "Unrecognized health response"))
-        return evidence["healthy"], f"{evidence['body']} · {evidence['duration_ms']} ms"
+        summary = f"{evidence['body']} · {evidence['duration_ms']} ms"
+        latency = Measurement("latency", evidence["duration_ms"], "ms")
+        # The HTTPS probe can report "HTTP 503" instead of a Jellyfin state.
+        condition = evidence["body"] if evidence["body"] in CONDITIONS else None
+        return Reading(evidence["healthy"], summary, (latency,), condition)
 
 
 class TrueNasProbe:
