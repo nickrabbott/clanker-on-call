@@ -12,29 +12,28 @@ The overview groups checks by service. In this example, Jellyfin responds
 normally while its guide falls below the coverage target. The investigation
 compares the imported listings with the source file.
 
-![Overview showing a degraded Jellyfin guide and a healthy export](docs/screenshots/overview.png)
+<p><a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" alt="Overview showing a degraded Jellyfin guide and healthy checks across the homelab" width="600"></a></p>
 
-<details>
-<summary>See the investigation and its supporting evidence</summary>
+<p><a href="docs/screenshots/investigation.png"><img src="docs/screenshots/investigation.png" alt="Investigation findings and the five diagnostic calls behind them" width="600"></a></p>
 
-![Investigation findings and the five diagnostic calls behind them](docs/screenshots/investigation.png)
+Dashboard screenshots use illustrative data. Select an image to open it at full size.
 
-</details>
+## Slack
 
-<details>
-<summary>See incident alerts, an investigation and a recovery in Slack</summary>
+Alerts carry the reading that opened the incident and, on recovery, the
+reading that closed it. Investigation reports follow with findings, a recommended action and an
+assessment.
 
-![Slack alert opening an incident for the proxy with its response time](docs/screenshots/slack-incident-open.png)
+<p>
+<a href="docs/screenshots/slack-incident-open.png"><img src="docs/screenshots/slack-incident-open.png" alt="Slack alert opening an incident for the proxy with its response time" width="49%" align="top"></a>
+<a href="docs/screenshots/slack-incident-resolved.png"><img src="docs/screenshots/slack-incident-resolved.png" alt="Slack recovery notice with readings at opening and recovery" width="49%" align="top"></a>
+</p>
 
-![Slack recovery notice with readings at opening and recovery](docs/screenshots/slack-incident-resolved.png)
+<p>
+<a href="docs/screenshots/slack-investigation.png"><img src="docs/screenshots/slack-investigation.png" alt="Slack guide incident followed by a completed investigation report" width="70%" align="top"></a>
+</p>
 
-An automatic investigation of a short guide, with a guide refresh request and its findings:
-
-![Slack guide incident followed by a completed investigation report](docs/screenshots/slack-investigation.png)
-
-</details>
-
-Dashboard screenshots use illustrative data. [Dashboard development guide](frontend/README.md)
+[Dashboard development guide](frontend/README.md)
 
 ## What it watches
 
