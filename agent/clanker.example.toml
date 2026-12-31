@@ -5,63 +5,65 @@
 # Secrets never go here. Reference a file instead: key = { file = "path" },
 # relative to this file's directory or absolute. Unknown keys are rejected.
 # The file is read at startup. Restart to apply changes.
-# Every key is optional. Omit a service to leave its checks and tools off.
+# Every key is optional and commented out here, so a plain copy changes nothing.
+# Values shown are the built-in defaults or examples. Uncomment what you need.
+# Omit a service to leave its checks and tools off.
 
 [clanker]
-auto = false                  # automatic read-only investigations of confirmed incidents
-daily_runs = 20
-history_days = 30
-data_dir = "./data"
+# auto = false                  # automatic read-only investigations of confirmed incidents
+# daily_runs = 20
+# history_days = 30
+# data_dir = "./data"
 # dashboard_url = "https://clanker.example.com"
 # access_team = "example"
 # access_aud = "0000000000000000000000000000000000000000000000000000000000000000"
-include_logs = false
-maintenance_actions = []      # e.g. ["security", "reboot", "jellyfin", "redeploy"]
-release_review = "off"        # off, notes or assess
-daily_release_reviews = 8
-allow_guide_refresh = false
-allow_jellyfin_redeploy = false
-vm_start_names = []
+# include_logs = false
+# maintenance_actions = []      # e.g. ["security", "reboot", "jellyfin", "redeploy"]
+# release_review = "off"        # off, notes or assess
+# daily_release_reviews = 8
+# allow_guide_refresh = false
+# allow_jellyfin_redeploy = false
+# vm_start_names = []
 
 [model]
-provider = "anthropic"        # anthropic or openai
+# provider = "anthropic"        # anthropic or openai
 # anthropic_model = "claude-sonnet-5-5"
 # anthropic_api_key = { file = "anthropic_api_key" }
 
 [limits]
-max_turns = 8
-max_calls = 16
-deadline_seconds = 120
-tool_timeout_seconds = 15
-max_result_bytes = 16384
-max_output_tokens = 2048
+# max_turns = 8
+# max_calls = 16
+# deadline_seconds = 120
+# tool_timeout_seconds = 15
+# max_result_bytes = 16384
+# max_output_tokens = 2048
 
 [checks]
-interval = 300                # default seconds between samples
+# interval = 3600               # default seconds between samples
 # confirmation_interval = 30  # override for pending and recovering checks
 
 # Per-check interval and priority (low, medium or high), keyed by check name.
-[checks.jellyfin]
-interval = 30
-priority = "high"
+# [checks.jellyfin]
+# interval = 30
+# priority = "high"
 
-[checks.pihole]
-priority = "low"
+# [checks.pihole]
+# priority = "low"
 
-[checks.pihole-blocking]
-interval = 300
-priority = "low"
+# [checks.pihole-blocking]
+# interval = 300
+# priority = "low"
 
 [slack]
-alerts = false
-notify_deploy = false
-notify_app_updates = false
+# alerts = false
+# notify_deploy = false
+# notify_app_updates = false
 # webhook_url = { file = "slack_webhook_url" }
 # beta_webhook_url = { file = "slack_webhook_beta" }
 # app_updates_webhook_url = { file = "slack_webhook_app_updates" }
 
 [slack.approvals]
-enabled = false
+# enabled = false
 # team_id = "T00000000"
 # app_id = "A00000000"
 # channel_id = "C00000000"
@@ -70,21 +72,21 @@ enabled = false
 # app_token = { file = "slack_approval_app_token" }
 
 [services.jellyfin]
-host = "jellyfin.example.internal"
-port = 8096
-scheme = "http"
-api_key = { file = "jellyfin_api_key" }
+# host = "jellyfin.example.internal"
+# port = 8096
+# scheme = "http"
+# api_key = { file = "jellyfin_api_key" }
 # external_url = "https://media.example.com"
 
 [services.guide]
-channels = ["24.1", "36.1"]
-min_days = 1
-xmltv_path = "/xmltv/xmltv.xml"
-include_xmltv = true
+# channels = ["24.1", "36.1"]
+# min_days = 1
+# xmltv_path = "/xmltv/xmltv.xml"
+# include_xmltv = true
 
 [services.ubuntu]
-mcp_url = "http://192.0.2.10:8765/mcp"
-mcp_token = { file = "vm_mcp_token" }
+# mcp_url = "http://192.0.2.10:8765/mcp"
+# mcp_token = { file = "vm_mcp_token" }
 # maintenance_url = "https://192.0.2.10:8766"
 # maintenance_token = { file = "ubuntu_maintenance_token" }
 
@@ -92,20 +94,20 @@ mcp_token = { file = "vm_mcp_token" }
 # url = "https://192.0.2.20"
 # cert_sha256 = "<64 hex digits>"
 # api_key = { file = "truenas_api_key" }
-vm_names = "*"
+# vm_names = "*"
 # vm_expect_running = ["media"]
-pool_names = "*"
-pool_max_used_percent = 90
+# pool_names = "*"
+# pool_max_used_percent = 90
 
 [services.hdhomerun]
 # ip = "192.0.2.30"
 
 [services.npm]
 # ip = "192.0.2.5"
-admin_port = 81
+# admin_port = 81
 # tls_server_name = "media.example.com"
-tls_port = 443
-cert_min_days = 14
+# tls_port = 443
+# cert_min_days = 14
 
 [services.grafana]
 # url = "http://192.0.2.7:3000"
@@ -123,8 +125,8 @@ cert_min_days = 14
 
 [services.pihole]
 # ip = "192.0.2.53"
-test_domain = "example.com"
+# test_domain = "example.com"
 # blocked_domain = "ads.example.net"
 # api_version = 5             # 5 or 6 enables statistics
 # password = { file = "pihole_password" }   # only if Pi-hole has a web password
-gravity_max_days = 14
+# gravity_max_days = 14

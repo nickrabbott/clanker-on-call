@@ -11,19 +11,29 @@ fi
 if [ ! -d "$setdir" ] && [ -f ../secrets/dev.env ]; then
     exec uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call "$@"
 fi
-# Catch duplicates without printing the values.
-awk '
-/^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=/ {
-    key = $0
-    sub(/^[[:space:]]*(export[[:space:]]+)?/, "", key)
-    sub(/[[:space:]]*=.*/, "", key)
-    if (seen[key]++) {
-        print "Duplicate setting " key " in " FILENAME " line " FNR
-        exit 1
-    }
-}' "$setdir/infra.env" "$setdir/credentials.env" "$setdir/clanker.env" >&2
-exec uv run --locked \
-    --env-file "$setdir/infra.env" \
-    --env-file "$setdir/credentials.env" \
-    --env-file "$setdir/clanker.env" \
-    python -m clanker_on_call "$@"
+# Use whichever env files exist, so settings can move into clanker.toml one file at a time.
+# These fixed paths contain no spaces, so word splitting below is safe.
+files=""
+for name in infra credentials clanker; do
+    if [ -f "$setdir/$name.env" ]; then
+        files="$files $setdir/$name.env"
+    fi
+done
+if [ -n "$files" ]; then
+    # Catch duplicates without printing the values.
+    awk '
+    /^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=/ {
+        key = $0
+        sub(/^[[:space:]]*(export[[:space:]]+)?/, "", key)
+        sub(/[[:space:]]*=.*/, "", key)
+        if (seen[key]++) {
+            print "Duplicate setting " key " in " FILENAME " line " FNR
+            exit 1
+        }
+    }' $files >&2
+fi
+envargs=""
+for file in $files; do
+    envargs="$envargs --env-file $file"
+done
+exec uv run --locked $envargs python -m clanker_on_call "$@"

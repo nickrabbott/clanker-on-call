@@ -18,10 +18,26 @@ done)
 | `credentials.env` | API keys and paths to token and webhook files |
 | `clanker.env` | Model, schedules, thresholds, notifications and action permissions |
 
-`./dev` passes all three files to uv and forwards arguments to the CLI.
-If `secrets/dev/clanker.toml` exists, it also becomes the settings file
-described under [Configuration](#configuration). Values in the three env
-files override it.
+`./dev` passes whichever of the three files exist to uv and forwards
+arguments to the CLI. If `secrets/dev/clanker.toml` exists, it also becomes
+the settings file described under [Configuration](#configuration). Values in
+the env files override it.
+
+To move existing env settings into the settings file, run from `agent/`:
+
+```sh
+uv run --locked python -m clanker_on_call.migrate_env \
+  ../secrets/dev/infra.env ../secrets/dev/credentials.env ../secrets/dev/clanker.env \
+  --output ../secrets/dev/clanker.toml
+```
+
+It types each value, turns `*_FILE` secrets into file references relative to
+the output, validates the result with the agent's parser and writes it with
+owner-only permissions. It never opens secret files and its report names
+settings without printing values. Anything it cannot move, such as a literal
+secret, stays listed for you to keep in an env file. It refuses to replace an
+existing file unless `--force` is given, which keeps a `.bak` copy. To try
+the result, rename the env files to `.env.bak` and run `./dev doctor`.
 Paths are relative to `agent/`. Duplicate keys stop startup. Shell overrides
 still take precedence. If the directory is absent, the launcher also
 accepts a legacy `../secrets/dev.env`. Compose has its own deployment settings.

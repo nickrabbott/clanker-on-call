@@ -23,9 +23,15 @@ def clear(monkeypatch, *names):
         monkeypatch.delenv(name + "_FILE", raising=False)
 
 
-def test_example_file_is_valid():
+def test_example_file_changes_nothing_and_every_commented_key_is_valid():
+    import re
     import tomllib
-    flat = parse(tomllib.loads(EXAMPLE.read_text()), EXAMPLE.parent)
+    text = EXAMPLE.read_text()
+    assert parse(tomllib.loads(text), EXAMPLE.parent) == {}
+    # Uncomment "# key = value" lines and "# [checks.x]" headers, then validate them all.
+    enabled = re.sub(r"(?m)^# (\[checks\.[a-z-]+\]|[a-z_]+ = .*)$", r"\1", text)
+    flat = parse(tomllib.loads(enabled), EXAMPLE.parent)
+    assert len(flat) > 60
     assert flat["CLANKER_INTERVAL_PIHOLE_BLOCKING"] == "300"
     assert flat["CLANKER_PRIORITY_JELLYFIN"] == "high"
     assert flat["GUIDE_CHANNELS"] == "24.1,36.1"
