@@ -38,6 +38,7 @@ const services: Record<string, string> = {
   calibre: 'Calibre-Web',
   pihole: 'Pi-hole',
   export: 'Ubuntu',
+  ubuntu: 'Ubuntu',
   xmltv: 'TrueNAS',
 }
 
@@ -79,7 +80,7 @@ export function ConfigurationPage({ data }: { data: Snapshot }) {
   return (
     <>
       <h1>Configuration</h1>
-      <p className="mt-2">Read-only · Managed through the settings file and environment variables.</p>
+      <p className="mt-2">Read-only · Managed through the settings file.</p>
       <div className="settings">
         <section className="panel">
           <h2>

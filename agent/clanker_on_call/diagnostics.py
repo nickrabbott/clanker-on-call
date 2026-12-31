@@ -240,7 +240,7 @@ async def diagnose(args) -> int:
             for spec in factories:
                 print(f"{spec.name:32} {spec.description}")
             return 0
-        limits = Limits.from_env()
+        limits = Limits.from_settings()
         if args.command == "doctor":
             return await _doctor(factories, limits)
 

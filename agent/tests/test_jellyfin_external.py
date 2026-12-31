@@ -63,5 +63,5 @@ def test_disabled(configured, monkeypatch):
 @pytest.mark.parametrize("url", ["http://proxy.invalid", "https://a:b@proxy.invalid", "https://proxy.invalid/x"])
 def test_origin_only(configured, monkeypatch, url):
     monkeypatch.setenv("JELLYFIN_EXTERNAL_URL", url)
-    with pytest.raises(config.SettingError, match="JELLYFIN_EXTERNAL_URL"):
+    with pytest.raises(config.SettingError, match="services.jellyfin.external_url"):
         config.load_checks()

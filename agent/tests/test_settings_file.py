@@ -62,12 +62,11 @@ cert_min_days = 7
     assert get_setting("CLANKER_MAINTENANCE_ACTIONS") == "security,reboot"
     assert get_setting("CLANKER_INTERVAL_NPM_PROXY") == "45"
     assert get_setting("SLACK_APPROVAL_TEAM_ID") == "T123"
-    assert Limits.from_env().max_turns == 4
+    assert Limits.from_settings().max_turns == 4
     assert get_setting("GRAFANA_URL", "") == ""
 
 
-def test_environment_overrides_file(tmp_path, monkeypatch):
-    clear(monkeypatch, "NPM_IP", "JELLYFIN_API_KEY")
+def test_environment_is_ignored(tmp_path, monkeypatch):
     (tmp_path / "from_file").write_text("file-secret\n")
     (tmp_path / "from_env").write_text("env-secret\n")
     use(tmp_path, monkeypatch, """
@@ -76,19 +75,27 @@ ip = "192.0.2.5"
 [services.jellyfin]
 api_key = { file = "from_file" }
 """)
-    assert get_setting("JELLYFIN_API_KEY") == "file-secret"
-    monkeypatch.setenv("NPM_IP", "")          # Compose placeholders like ${NPM_IP:-} stay unset
-    assert get_setting("NPM_IP") == "192.0.2.5"
+    # Only CLANKER_CONFIG comes from the environment. Everything else is the file or a default.
     monkeypatch.setenv("NPM_IP", "192.0.2.6")
-    assert get_setting("NPM_IP") == "192.0.2.6"
     monkeypatch.setenv("JELLYFIN_API_KEY_FILE", str(tmp_path / "from_env"))
-    assert get_setting("JELLYFIN_API_KEY") == "env-secret"
+    monkeypatch.setenv("GRAFANA_URL", "http://192.0.2.7:3000")
+    assert get_setting("NPM_IP") == "192.0.2.5"
+    assert get_setting("JELLYFIN_API_KEY") == "file-secret"
+    assert get_setting("GRAFANA_URL", "") == ""
+
+
+def test_missing_setting_names_the_toml_key(tmp_path, monkeypatch):
+    use(tmp_path, monkeypatch, "[services.npm]\n")
+    with pytest.raises(SettingError, match="Missing setting services.jellyfin.host"):
+        get_setting("JELLYFIN_API_HOST")
+    with pytest.raises(SettingError, match="checks.npm-proxy.priority"):
+        raise SettingError("CLANKER_PRIORITY_NPM_PROXY must be low, medium or high")
 
 
 def test_missing_secret_file_names_the_setting(tmp_path, monkeypatch):
     clear(monkeypatch, "CLOUDFLARE_API_TOKEN")
     use(tmp_path, monkeypatch, '[services.cloudflare]\napi_token = { file = "absent" }\n')
-    with pytest.raises(SettingError, match="Cannot read CLOUDFLARE_API_TOKEN_FILE"):
+    with pytest.raises(SettingError, match="Cannot read the file for services.cloudflare.api_token"):
         get_setting("CLOUDFLARE_API_TOKEN")
 
 

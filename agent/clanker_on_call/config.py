@@ -1,6 +1,5 @@
 """Settings from the environment, and everything they configure."""
 
-import os
 import re
 from collections.abc import Callable
 from functools import cache
@@ -14,7 +13,7 @@ from clanker_on_call.monitoring.checks.guide import GuideCheck
 from clanker_on_call.monitoring.checks.health import CalibreWebProbe, CloudflaredProbe, GrafanaProbe, HdHomerunProbe, JellyfinProbe, LokiProbe, NpmAdminProbe, PiholeBlockingProbe, PiholeDnsProbe, NpmProxyProbe, TrueNasPoolsProbe, TrueNasProbe, UbuntuHostProbe, UbuntuMcpProbe, TrueNasVmsProbe
 from clanker_on_call.monitoring.checks.runner import Check
 from clanker_on_call.monitoring.scheduler import Schedule
-from clanker_on_call.settings_file import SettingsFileError, file_settings
+from clanker_on_call.settings_file import SettingsFileError, describe, file_settings
 from clanker_on_call.services.hdhomerun import HdHomerunClient
 from clanker_on_call.services.jellyfin import JellyfinClient, JellyfinExternal
 from clanker_on_call.services.nginx import NpmClient
@@ -51,14 +50,20 @@ CONFIRMATION_SECONDS = {
 
 
 class SettingError(RuntimeError):
-    """Configuration failure safe to display without exposing the value."""
+    """Configuration failure safe to display without exposing the value.
+
+    Messages may use internal setting names. They are shown as TOML keys.
+    """
+
+    def __init__(self, message: str):
+        super().__init__(describe(message))
 
 
 def _read_secret(name: str, path: str) -> str:
     try:
         return Path(path).read_text().strip()
     except (OSError, UnicodeError, ValueError):
-        raise SettingError(f"Cannot read {name}_FILE") from None
+        raise SettingError(f"Cannot read the file for {name}") from None
 
 
 def _file_settings() -> dict[str, str]:
@@ -69,24 +74,19 @@ def _file_settings() -> dict[str, str]:
 
 
 def get_setting(name: str, default: str | None = None) -> str:
-    """Environment first (NAME_FILE, then NAME), then CLANKER_CONFIG, then the default.
+    """Read one setting from the CLANKER_CONFIG file, or return the default.
 
-    An empty environment value counts as unset, so Compose placeholders like
-    ${NAME:-} let the settings file supply the value.
+    Secrets are file references in the settings file and are read here. The
+    environment is never consulted, except for CLANKER_CONFIG itself.
     """
-    if path := os.environ.get(f"{name}_FILE", "").strip():
+    from_file = _file_settings()
+    if path := from_file.get(f"{name}_FILE"):
         value = _read_secret(name, path)
     else:
-        value = os.environ.get(name, "").strip()
-        if not value:
-            from_file = _file_settings()
-            if path := from_file.get(f"{name}_FILE"):
-                value = _read_secret(name, path)
-            else:
-                value = from_file.get(name, "").strip()
+        value = from_file.get(name, "").strip()
     value = value or default
     if value is None:
-        raise SettingError(f"Must set {name} or {name}_FILE, or add it to CLANKER_CONFIG")
+        raise SettingError(f"Missing setting {name}")
     return value
 
 
@@ -443,8 +443,8 @@ class Limits(BaseModel):
     max_output_tokens: PositiveInt = 2048
 
     @classmethod
-    def from_env(cls) -> "Limits":
-        """Override defaults with CLANKER_MAX_TURNS, etc., from the environment or CLANKER_CONFIG."""
+    def from_settings(cls) -> "Limits":
+        """Override defaults with [limits] from the settings file."""
         values = {}
         for field in cls.model_fields:
             if value := get_setting(f"CLANKER_{field.upper()}", ""):

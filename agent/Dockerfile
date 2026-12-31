@@ -14,6 +14,5 @@ RUN uv sync --locked --no-dev --no-cache
 
 COPY agent/clanker_on_call ./clanker_on_call
 COPY --from=frontend /ui/dist /frontend/dist
-ENV CLANKER_NOTIFY_DEPLOY=true
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1
 CMD ["python", "-m", "clanker_on_call"]

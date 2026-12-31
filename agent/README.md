@@ -4,52 +4,35 @@
 
 Run the preflight commands from `agent/`. They use the agent’s read policy.
 No command in this section starts polling, sends a prompt or runs remediation.
-For a fresh local setup, copy the [templates](config/) once from `agent/`.
+For a fresh local setup, copy the [example settings](clanker.example.toml)
+once and uncomment what you need.
 
 ```sh
-(umask 077 && mkdir -p ../secrets/dev && for name in infra credentials clanker; do
-  cp -n "config/$name.env.example" "../secrets/dev/$name.env"
-done)
+(umask 077 && mkdir -p ../secrets/dev && cp -n clanker.example.toml ../secrets/dev/clanker.toml)
 ```
 
-| Local file under `secrets/dev/` | Contents |
-|---|---|
-| `infra.env` | Hosts, ports, dashboard URL, certificate fingerprint, channels and XMLTV path |
-| `credentials.env` | API keys and paths to token and webhook files |
-| `clanker.env` | Model, schedules, thresholds, notifications and action permissions |
-
-`./dev` passes whichever of the three files exist to uv and forwards
-arguments to the CLI. If `secrets/dev/clanker.toml` exists, it also becomes
-the settings file described under [Configuration](#configuration). Values in
-the env files override it.
-
-To move existing env settings into the settings file, run from `agent/`:
+`./dev` points `CLANKER_CONFIG` at `secrets/dev/clanker.toml` and forwards
+arguments to the CLI. Secret references in that file are relative to
+`secrets/dev/`, for example `api_key = { file = "jellyfin_api_key" }`. To
+store a secret without it appearing on screen or in shell history, paste it
+at the silent prompt:
 
 ```sh
-uv run --locked python -m clanker_on_call.migrate_env \
-  ../secrets/dev/infra.env ../secrets/dev/credentials.env ../secrets/dev/clanker.env \
-  --output ../secrets/dev/clanker.toml
+(umask 077 && read -rs value && printf '%s' "$value" > ../secrets/dev/jellyfin_api_key)
 ```
 
-It types each value, turns `*_FILE` secrets into file references relative to
-the output, validates the result with the agent's parser and writes it with
-owner-only permissions. It never opens secret files and its report names
-settings without printing values. Anything it cannot move, such as a literal
-secret, stays listed for you to keep in an env file. It refuses to replace an
-existing file unless `--force` is given, which keeps a `.bak` copy. To try
-the result, rename the env files to `.env.bak` and run `./dev doctor`.
-Paths are relative to `agent/`. Duplicate keys stop startup. Shell overrides
-still take precedence. If the directory is absent, the launcher also
-accepts a legacy `../secrets/dev.env`. Compose has its own deployment settings.
+Earlier versions read three env files under `secrets/dev/`. Convert them once
+as described under [Converting env files](#converting-env-files). `./dev`
+no longer reads them and says so while they remain.
 
-Use `CLANKER_INCLUDE_XMLTV=false` when the live export is unavailable locally.
+Use `services.guide.include_xmltv = false` when the live export is unavailable locally.
 This skips the file check in polling and doctor, removes the tool from
 investigations and leaves Ubuntu export status and Jellyfin reads available.
 When unset, the flag defaults to true for existing deployments. Set
-`XMLTV_PATH` to the live file when enabled. For Compose without a share,
+`services.guide.xmltv_path` to the live file when enabled. For Compose without a share,
 disable the flag and leave `XMLTV_DATASET` empty to mount an empty volume.
 
-Set `HDHOMERUN_IP` to the tuner's LAN IPv4 address to enable polling,
+Set `services.hdhomerun.ip` to the tuner's LAN IPv4 address to enable polling,
 `doctor` and the `get_hdhomerun_health` investigation tool. Leave it blank
 to disable all three for this device. The check reads HTTP `/discover.json`
 with a five-second socket timeout and a 1 MiB limit. A valid device ID confirms reachability.
@@ -57,62 +40,62 @@ A positive reported tuner count passes, zero fails and inconclusive probes
 yield UNKNOWN. Device credentials and identifiers are never returned.
 This check cannot establish signal quality, playback or guide freshness.
 
-Set `NPM_IP` to the Nginx Proxy Manager LAN IPv4 address to enable the
+Set `services.npm.ip` to the Nginx Proxy Manager LAN IPv4 address to enable the
 `npm-admin` check and `get_npm_admin_health`. It reads the unauthenticated
-HTTP status endpoint at `/api/` on `NPM_ADMIN_PORT` (default 81) and passes
+HTTP status endpoint at `/api/` on `services.npm.admin_port` (default 81) and passes
 when NPM reports status OK. No NPM login or token is used. Also set
-`NPM_TLS_SERVER_NAME` to one proxied hostname to enable `npm-proxy` and
-`get_npm_proxy_health`. That check connects to `NPM_IP` on `NPM_TLS_PORT`
+`services.npm.tls_server_name` to one proxied hostname to enable `npm-proxy` and
+`get_npm_proxy_health`. That check connects to `services.npm.ip` on `services.npm.tls_port`
 (default 443) and presents the hostname by SNI, so DNS and external routing
 are not involved. It verifies the certificate against the system trust store
 and fails when the certificate is expired, mismatched or untrusted, when the
-proxy does not serve the hostname, or when fewer than `NPM_CERT_MIN_DAYS`
+proxy does not serve the hostname, or when fewer than `services.npm.cert_min_days`
 (default 14) remain. A refused or timed-out connection yields UNKNOWN. No HTTP
 request is sent, so an upstream outage does not fail the proxy check. Each
 service keeps its own checks. The hostname never appears in tool results.
 
 When TrueNAS is configured, the `truenas-pools` check and `get_truenas_pools`
-read ZFS pools over the same pinned connection and API key. `TRUENAS_POOL_NAMES`
+read ZFS pools over the same pinned connection and API key. `services.truenas.pool_names`
 limits monitoring to a comma-separated list (default `*`, every pool). A pool
 fails when it is not ONLINE, when TrueNAS reports it unhealthy, or when its
-used space exceeds `TRUENAS_POOL_MAX_USED_PERCENT` (default 90). A degraded pool
+used space exceeds `services.truenas.pool_max_used_percent` (default 90). A degraded pool
 fails with condition Degraded. Faulted, offline, unavailable and removed pools
 report Unhealthy. A missing configured pool, no pools or an unrecognized state
 yields UNKNOWN. Results include name, state, health flag, percent used and the
 last scrub or resilver. Disk serials, paths and topology are excluded.
 
-Set `UBUNTU_HOST_METRICS=true` (`services.ubuntu.host_metrics`) to enable
+Set `services.ubuntu.host_metrics = true` to enable
 the `ubuntu-host` check and `get_ubuntu_host` once the VM runs an MCP server
 with the `host_status` tool. Upgrade the VM first; until then the check
 would report UNKNOWN. It fails when a measured disk is above
-`UBUNTU_DISK_MAX_USED_PERCENT` (default 90) or not mounted, available memory
-is below `UBUNTU_MEMORY_MIN_AVAILABLE_PERCENT` (default 10), systemd reports
+`services.ubuntu.disk_max_used_percent` (default 90) or not mounted, available memory
+is below `services.ubuntu.memory_min_available_percent` (default 10), systemd reports
 failed units, or the clock is not synchronized. A pending reboot is shown
 but does not fail. Measurements cover the fullest disk, available memory,
 load per CPU and uptime. Unrecognized fields make the check UNKNOWN.
 
-Set `PIHOLE_IP` to enable the `pihole` check and `get_pihole_dns`. It needs
+Set `services.pihole.ip` to enable the `pihole` check and `get_pihole_dns`. It needs
 no credentials. The probe sends real DNS queries over UDP to port 53:
 `pi.hole`, which Pi-hole answers itself, proves FTL is serving, and
-`PIHOLE_TEST_DOMAIN` (default `example.com`) proves upstream forwarding. An
-optional `PIHOLE_BLOCKED_DOMAIN` must come back blocked (NXDOMAIN, an empty
+`services.pihole.test_domain` (default `example.com`) proves upstream forwarding. An
+optional `services.pihole.blocked_domain` must come back blocked (NXDOMAIN, an empty
 answer, `0.0.0.0` or the Pi-hole's own address). An unanswered `pi.hole`
 yields UNKNOWN. Local answers without upstream resolution fail as Degraded.
 
-Set `PIHOLE_API_VERSION` to `5` or `6` to add the `pihole-blocking` check
+Set `services.pihole.api_version` to `5` or `6` to add the `pihole-blocking` check
 and `get_pihole_stats`. A Pi-hole without a web password needs nothing else.
-Otherwise set `PIHOLE_PASSWORD` or `_FILE`. For v5 use the API token from
+Otherwise set `services.pihole.password = { file = "pihole_password" }`. For v5 use the API token from
 Settings → API. v5 sends it in the URL, so the Pi-hole's own web server may
 log it. For v6 use an app password. Each v6 poll logs in, reads and logs out. Neither version offers read-only
 credentials, and the agent only reads. The API defaults to `http://PIHOLE_IP`.
-Set `PIHOLE_API_URL` to override it. The check fails when blocking is not
+Set `services.pihole.api_url` to override it. The check fails when blocking is not
 enabled, the blocklist has no domains, or the blocklist is older than
-`PIHOLE_GRAVITY_MAX_DAYS` (default 14). Counts cover today on v5 and the last
+`services.pihole.gravity_max_days` (default 14). Counts cover today on v5 and the last
 24 hours on v6. Query logs, clients and top domains are never requested.
 
 cloudflared only connects outbound, so the tunnel is observed through the
-Cloudflare API, which is free on every plan. Set `CLOUDFLARE_ACCOUNT_ID`,
-`CLOUDFLARE_TUNNEL_ID` and `CLOUDFLARE_API_TOKEN` (or `_FILE`) to enable the
+Cloudflare API, which is free on every plan. Set `services.cloudflare.account_id`,
+`services.cloudflare.tunnel_id` and `services.cloudflare.api_token` (a file reference) to enable the
 `cloudflared` check and `get_cloudflared_health`. Create the token under
 My Profile → API Tokens with only Account → Cloudflare Tunnel → Read for
 that account. The check requests the fixed tunnel endpoint once per interval,
@@ -123,13 +106,13 @@ The public origin IP, data center codes, tunnel name and connector details
 are never returned, and the token is redacted. The check does not test
 Cloudflare Access, DNS or proxied applications.
 
-Set `CALIBRE_WEB_URL` to the direct Calibre-Web Automated origin to enable
+Set `services.calibre_web.url` to the direct Calibre-Web Automated origin to enable
 the `calibre-web` check and `get_calibre_web_health`. Calibre-Web has no
 health endpoint, so the check reads `/login` without credentials. It passes
 on HTTP 200 with a page that identifies Calibre-Web and fails on a 5xx
 response. Other responses, timeouts and refused connections yield UNKNOWN.
 
-Set `GRAFANA_URL` and `LOKI_URL` to bare LAN origins such as
+Set `services.grafana.url` and `services.loki.url` to bare LAN origins such as
 `http://192.0.2.7:3000` to enable the `grafana` and `loki` checks and
 the `get_grafana_health` and `get_loki_health` tools. Neither sends
 credentials. Grafana's `/api/health` passes when its database is `ok`, and a
@@ -151,8 +134,8 @@ sources, alerting or whether log shippers are sending data.
   insert. It checks model settings locally without contacting the provider. It performs each enabled read through the dispatcher. It prints
   summaries and timings, never raw log lines. Exit 1 means at least one check
   needs attention. A missing local mount does not block independent probes.
-- `tools list` needs no credentials. Set CLANKER_INCLUDE_LOGS=true in the
-  environment to include the log tool. Keep it off for the initial smoke test.
+- `tools list` needs no credentials. Set `clanker.include_logs = true` in the
+  settings file to include the log tool. Keep it off for the initial smoke test.
 - `tools run NAME` prints the JSON observation. Exit 0 means execution succeeded.
   A diagnostic can successfully report a failure such as HTTP 403. Exit 1 means
   dispatch failed. Exit 2 indicates invalid CLI input or configuration. Input
@@ -177,14 +160,17 @@ uv run --locked python -m clanker_on_call models list
 ```
 
 Status checks the local session only. Listing contacts OpenAI without inference.
-Set these values in `../secrets/dev/clanker.env`, using a slug from the first column.
+Set these values in `../secrets/dev/clanker.toml`, using a slug from the first column.
 
-```dotenv
-MODEL_PROVIDER=openai
-OPENAI_AUTH_MODE=chatgpt
-OPENAI_MODEL=replace-with-slug
-CLANKER_AUTO=false
-CLANKER_INCLUDE_LOGS=false
+```toml
+[model]
+provider = "openai"
+openai_auth_mode = "chatgpt"
+openai_model = "replace-with-slug"
+
+[clanker]
+auto = false
+include_logs = false
 ```
 
 ```bash
@@ -204,16 +190,16 @@ Automatic runs consume the same shared plan usage as manual investigations.
 
 The private directory `~/.clanker-on-call` stores renewable credentials in a
 plaintext mode-600 file. Keep it outside project and shared storage. If setting
-`CLANKER_AUTH_DIR`, export it consistently for every command. Never share
+`clanker.auth_dir`, export it consistently for every command. Never share
 callback URLs or session files. Use `uv run --locked python -m clanker_on_call auth logout`
 to revoke the session and remove local tokens. Host and registration IDs remain.
 ### Provision a separate TrueNAS session
 
 Run the provisioning command on a workstation with a browser and SSH access to TrueNAS.
 The container needs a persistent writable directory mounted at `/auth`,
-owned by its runtime user with mode 700. Set `CLANKER_AUTH_DIR=/auth`,
-`MODEL_PROVIDER=openai`, `OPENAI_AUTH_MODE=chatgpt`, `OPENAI_MODEL` to a
-model slug and `CLANKER_AUTO=false`. Verify the SSH host key independently
+owned by its runtime user with mode 700. Set `clanker.auth_dir = "/auth"`,
+`model.provider = "openai"`, `model.openai_auth_mode = "chatgpt"`, `model.openai_model` to a
+model slug and `clanker.auto = false`. Verify the SSH host key independently
 before connecting. Use an account with Docker access on a trusted NAS.
 
 ```bash
@@ -234,22 +220,25 @@ Keep the auth directory private and out of shared storage and Git.
 ## Deploy on TrueNAS
 
 1. Run the commands below from `agent/`. Compare [deploy.env.example](deploy.env.example)
-   with `../homelab.env`. Preserve deployment-specific values.
+   with `../homelab.env`, which now holds only Compose-level values.
    Choose a new image tag. Compose targets linux/amd64. Use a single replica.
 2. Create `AGENT_DIR/data` on local persistent storage writable by
    `AGENT_UID:AGENT_GID`. Keep the SQLite file off NFS. Mount the directory
    containing `xmltv.xml` as XMLTV_DATASET, readable by that account.
-3. In `AGENT_DIR/secrets` provide `jellyfin_api_key` and `vm_mcp_token`
-   as separate files readable by the container user. Restrict this directory
+3. In `AGENT_DIR/secrets` provide `clanker.toml` and the secret files it
+   references, such as `jellyfin_api_key` and `vm_mcp_token`, as separate files
+   readable by the container user. Compose sets `CLANKER_CONFIG` to
+   `/run/secrets/clanker.toml`, so references are bare names beside it. Set
+   `clanker.data_dir = "/data"` and `services.guide.xmltv_path = "/xmltv/xmltv.xml"`. Restrict this directory
    to the agent container. The VM token is the existing server token. The active client
    refuses write calls even though this credential can authorize them.
-4. Begin with `CLANKER_AUTO=false`. The dashboard and checks need no model
+4. Begin with `clanker.auto = false`. The dashboard and checks need no model
    key. The default host binding is 127.0.0.1:8080. For a tunnel in another
    container, choose an address reachable from that connector and restrict
    direct access to it. The application has **no login**. Protect the entire
    origin, including `/api/status`, with an Access policy. Verify
    that unauthenticated requests cannot reach the origin or bypass the tunnel.
-5. Set AGENT_IMAGE to the [published image](../RELEASING.md) and render the Compose configuration.
+5. Set `AGENT_IMAGE` to the [published image](../RELEASING.md) and render the Compose configuration.
 
 ```bash
 docker compose --env-file ../homelab.env config -q
@@ -276,7 +265,8 @@ the VM listener's exact host and port before enabling automated investigations.
 
 ### Enable Anthropic investigations in Compose
 
-Provide `AGENT_DIR/secrets/anthropic_api_key` and set ANTHROPIC_MODEL to a
+Provide `AGENT_DIR/secrets/anthropic_api_key`, reference it as
+`model.anthropic_api_key = { file = "anthropic_api_key" }` and set `model.anthropic_model` to a
 tool-capable model ID available to the configured account. Re-render and apply the
 configuration. In the running app's shell, start one **billed** investigation.
 
@@ -286,7 +276,7 @@ python -m clanker_on_call investigate "Check the guide pipeline and identify any
 
 The dashboard will display the run, tool IDs, elapsed times, usage and cited
 report. The CLI returns a nonzero exit status for an incomplete or skipped run.
-Viewing the dashboard never starts an investigation. Set `CLANKER_AUTO=true`
+Viewing the dashboard never starts an investigation. Set `clanker.auto = true`
 to enable automatic investigations for ChatGPT or Anthropic. Each check must
 reach its configured incident threshold first. An existing open incident can
 trigger on its next open sample. Busy or quota-blocked checks retry admission
@@ -295,18 +285,18 @@ restarts within history retention. Retry failed runs manually. Recovery and a
 new opening create a new incident. `--no-notify` only suppresses notifications.
 The default
 limit of 20 starts per rolling 24 hours includes manual and failed runs.
-Set `CLANKER_DAILY_RUNS` to override it for the whole instance.
+Set `clanker.daily_runs` to override it for the whole instance.
 It limits usage, not dollars. Set an independent provider budget before enabling
 automation. A process interruption can reserve a slot until the deadline plus
 60 seconds expires.
 
 The provider receives the incident summary, check states and requested tool
 evidence including configured channels, timestamps and service details.
-CLANKER_INCLUDE_LOGS=true additionally permits export journal reads. Keep it
+`clanker.include_logs = true` additionally permits export journal reads. Keep it
 off unless comfortable with sending log excerpts. Redaction is best effort.
 SQLite retains 30 days of polling rounds, resolved incidents, investigation
 summaries, tool metadata, reports and selected evidence fields. Active
-incidents keep their transition history until resolution. Set CLANKER_HISTORY_DAYS
+incidents keep their transition history until resolution. Set `clanker.history_days`
 to change the 30-day window (minimum one day). Cleanup runs during polling
 and investigation reservation. Each snapshot is capped at 2 KiB. Journal
 text is excluded. Older runs retain their original metadata only. Reports can contain sensitive information. Raw tool
@@ -315,11 +305,11 @@ yourself. Remediation is disabled.
 
 ## Beta Slack routing
 
-Set `BETA_SLACK_WEBHOOK_URL_FILE=../secrets/slack_webhook_beta` in `../secrets/dev/credentials.env`.
+Set `slack.beta_webhook_url = { file = "slack_webhook_beta" }` in `../secrets/dev/clanker.toml`.
 Use `notify test --beta`, `serve --beta` or `investigate "Check the guide" --beta`.
 The flag selects the beta webhook for the process, including dashboard launches.
 It never falls back to the default webhook. Test messages always send explicitly.
-For incident and completion notifications set `CLANKER_SLACK_ALERTS=true`.
+For incident and completion notifications set `slack.alerts = true`.
 Leave the production webhook unset locally to avoid accidental delivery.
 The flag does not isolate history, change links or enable automatic investigations.
 
@@ -336,8 +326,11 @@ The local CLI can test delivery without changing TrueNAS.
 ```bash
 (umask 077 && mkdir -p ../secrets && set -C && pbpaste > ../secrets/slack_webhook_url)
 pbcopy < /dev/null
-SLACK_WEBHOOK_URL_FILE=../secrets/slack_webhook_url uv run --locked python -m clanker_on_call notify test
+./dev notify test
 ```
+
+The test reads `slack.webhook_url`, so add
+`webhook_url = { file = "../slack_webhook_url" }` under `[slack]` first.
 
 The file creation command refuses to overwrite an existing file. Treat the
 webhook URL as a password. The test sends one fixed message with no model
@@ -351,36 +344,46 @@ Each check runs immediately at startup. A check waits for its own previous
 request to finish before starting its timer. The following example keeps
 service health checks frequent and limits guide reads.
 
-```yaml
-CHECK_INTERVAL: "300"
-CLANKER_INTERVAL_JELLYFIN: "30"
-CLANKER_INTERVAL_HDHOMERUN: "60"
-CLANKER_INTERVAL_NPM_ADMIN: "300"
-CLANKER_INTERVAL_GRAFANA: "300"
-CLANKER_INTERVAL_CLOUDFLARED: "60"
-CLANKER_INTERVAL_PIHOLE: "60"
-CLANKER_INTERVAL_PIHOLE_BLOCKING: "300"
-CLANKER_INTERVAL_CALIBRE_WEB: "300"
-CLANKER_INTERVAL_TRUENAS_POOLS: "300"
-CLANKER_INTERVAL_LOKI: "300"
-CLANKER_INTERVAL_NPM_PROXY: "60"
-CLANKER_INTERVAL_UBUNTU_MCP: "300"
-CLANKER_INTERVAL_EXPORT: "300"
-CLANKER_INTERVAL_XMLTV_FILE: "900"
-CLANKER_INTERVAL_JELLYFIN_GUIDE: "900"
+```toml
+[checks]
+interval = 300
+
+[checks.jellyfin]
+interval = 30
+
+[checks.hdhomerun]
+interval = 60
+
+[checks.npm-proxy]
+interval = 60
+
+[checks.cloudflared]
+interval = 60
+
+[checks.pihole]
+interval = 60
+
+[checks.xmltv-file]
+interval = 900
+
+[checks.jellyfin-guide]
+interval = 900
 ```
+
+Every other check uses `checks.interval`. Any check name shown on the
+dashboard can have its own `[checks.<name>]` table.
 
 The Ubuntu MCP check authenticates and initializes a session independently
 of the TV Guide export check. It uses the existing VM URL and token.
 An unsuccessful handshake yields UNKNOWN. It cannot establish VM power
 state. Both checks can open separate incidents during an MCP outage.
-Use `CLANKER_PRIORITY_UBUNTU_MCP` to override its medium priority.
+Use `checks.ubuntu-mcp.priority` to override its medium priority.
 
 Every interval uses positive whole seconds. Unset or blank check overrides
-inherit `CHECK_INTERVAL`. During pending and recovering incidents, `serve`
+inherit `checks.interval`. During pending and recovering incidents, `serve`
 shortens the wait to at most 15 seconds for Jellyfin health and HDHomeRun,
 30 seconds for Ubuntu MCP and export, and 60 seconds for each guide check. Set
-`CLANKER_CONFIRMATION_INTERVAL` to override those ceilings globally. Open
+`checks.confirmation_interval` to override those ceilings globally. Open
 incidents return to the normal interval unless verifying a remediation.
 The checks-only command uses normal intervals without incident tracking.
 
@@ -397,13 +400,15 @@ A card becomes overdue 90 seconds after its next expected sample.
 ## Incident alerts
 
 `serve` tracks incidents even with alerts off.
-After testing Slack, configure the server environment and restart it.
+After testing Slack, update the settings file and restart.
 
-```dotenv
-CLANKER_SLACK_ALERTS=true
-SLACK_WEBHOOK_URL_FILE=../secrets/slack_webhook_url
-CLANKER_PRIORITY_JELLYFIN=high
-CLANKER_AUTO=false
+```toml
+[slack]
+alerts = true
+webhook_url = { file = "slack_webhook_url" }
+
+[checks.jellyfin]
+priority = "high"
 ```
 
 Compose uses `/run/secrets/slack_webhook_url` inside the container. Keep one
@@ -411,8 +416,8 @@ poller per database. The bare checks-only command does not deliver alerts.
 Slack is off by default. Disabling delivery clears pending notices on the
 next poll. Enabling delivery does not retroactively page for already open incidents.
 
-Use `CLANKER_PRIORITY_` with `JELLYFIN`, `JELLYFIN_GUIDE`, `EXPORT`,
-`XMLTV_FILE`, `HDHOMERUN`, `NPM_ADMIN`, `NPM_PROXY`, `GRAFANA`, `LOKI`, `TRUENAS_POOLS`, `CLOUDFLARED`, `CALIBRE_WEB`, `PIHOLE` or `PIHOLE_BLOCKING`. Each defaults to `medium`. Low, medium and high
+Set `priority` in a check's `[checks.<name>]` table, for example
+`[checks.pihole] priority = "low"`. Each defaults to `medium`. Low, medium and high
 require 4, 3 and 2 consecutive failures respectively, or 6, 4 and 3 unknowns.
 See the [mixed thresholds](../ARCHITECTURE.md#check-lifecycle). At the default
 hourly interval even a high priority failure takes two samples to open.
@@ -433,7 +438,7 @@ timeline. The separate **Latest investigation** link opens the newest run
 for that incident, including a run in progress. Both links disappear on resolution.
 
 
-Set `CLANKER_DASHBOARD_URL` to the external HTTPS origin, for example
+Set `clanker.dashboard_url` to the external HTTPS origin, for example
 `https://incidents.example.org`. Omit paths, credentials and query strings.
 Leave it blank to send plain alerts. Opening and recovery messages link to
 the same `/incidents/<uuid>` page. The test notification has no incident link.
@@ -470,12 +475,13 @@ Earlier investigations without an explicit link remain independent.
 
 Local launches require the default loopback listener. Anyone with access
 to that listener can start a run. For TrueNAS, configure these values in
-the private app settings to reuse the existing Cloudflare Access login.
+the settings file to reuse the existing Cloudflare Access login.
 
-```yaml
-CLANKER_DASHBOARD_URL: "https://incidents.example.org"
-CLANKER_ACCESS_TEAM: "example-team"
-CLANKER_ACCESS_AUD: "application-audience-tag"
+```toml
+[clanker]
+dashboard_url = "https://incidents.example.org"
+access_team = "example-team"
+access_aud = "application-audience-tag"
 ```
 
 Use the team name before `.cloudflareaccess.com` and the dashboard Access
@@ -484,18 +490,17 @@ public signing keys over HTTPS and verifies the Access assertion on each
 launch. Everyone allowed by that application can launch investigations.
 Without the Access settings, non-loopback listeners only serve read operations.
 Continue to restrict direct origin access, since reads still rely on ingress.
-Keep `CLANKER_AUTO=false` for manual-only operation. Launches consume
+Keep `clanker.auto = false` for manual-only operation. Launches consume
 model quota and share the CLI daily limit even if provider setup fails.
 
 ## Jellyfin access paths
 
-Point JELLYFIN_API_HOST (JELLYFIN_HOST in the Compose interpolation file),
-JELLYFIN_API_SCHEME and JELLYFIN_API_PORT at the direct LAN service. All
-authenticated operations use that path. Optionally set JELLYFIN_EXTERNAL_URL
+Point `services.jellyfin.host`, `services.jellyfin.scheme` and
+`services.jellyfin.port` at the direct LAN service. All
+authenticated operations use that path. Optionally set `services.jellyfin.external_url`
 to a bare HTTPS origin such as `https://media.example.org`. This adds a
 separate Jellyfin HTTPS card, incident and `get_jellyfin_external_health` tool.
-Set CLANKER_INTERVAL_JELLYFIN_EXTERNAL and CLANKER_PRIORITY_JELLYFIN_EXTERNAL
-independently. The probe reads /health without credentials or redirects.
+Set its interval and priority independently in `[checks.jellyfin-external]`. The probe reads /health without credentials or redirects.
 A 5xx indicates a failing route. Inconclusive responses, redirects and
 transport errors yield UNKNOWN. Local DNS may bypass the public tunnel.
 Test the route from inside the deployed container and from the development host.
@@ -503,7 +508,7 @@ Test the route from inside the deployed container and from the development host.
 ## Optional Jellyfin redeployment
 
 All write grants default to disabled. Leave them disabled for read-only use.
-With `CLANKER_AUTO=true`, the additional `CLANKER_ALLOW_JELLYFIN_REDEPLOY=true`
+With `clanker.auto = true`, the additional `clanker.allow_jellyfin_redeploy = true`
 grant exposes a parameterless redeployment only on automatic Jellyfin
 availability runs. TrueNAS recreates the Jellyfin app containers. This can
 interrupt all clients. It does not upgrade apps or target other services.
@@ -526,8 +531,8 @@ suppression prevents writes.
 
 ## Optional autonomous guide refresh
 
-Keep `CLANKER_ALLOW_GUIDE_REFRESH=false` to disable guide changes. Enabling
-both this flag and `CLANKER_AUTO=true` on the server lets the model request
+Keep `clanker.allow_guide_refresh = false` to disable guide changes. Enabling
+both this flag and `clanker.auto = true` on the server lets the model request
 `refresh_jellyfin_guide` during an automatic Jellyfin guide investigation.
 An existing open incident without a prior automatic attempt may qualify at
 startup. CLI diagnostics, manual investigations and dashboard launches stay
@@ -561,7 +566,7 @@ The dispatcher checks each call against the explicit GuideReads policy.
 - `get_jellyfin_health` reports timing, HTTP evidence and nullable health.
   Scheduled checks preserve UNKNOWN when inconclusive. Unrecognized response
   bodies are omitted, and only selected response headers can reach the tool.
-- `get_jellyfin_guide_coverage` uses GUIDE_CHANNELS and reports UTC end times
+- `get_jellyfin_guide_coverage` uses `services.guide.channels` and reports UTC end times
   and remaining hours. Missing listings have a null end and zero hours.
 - `get_jellyfin_playback` counts sessions and those showing evidence of playback.
 - `get_jellyfin_recordings` counts DVR recordings in progress, timers starting
@@ -605,10 +610,12 @@ Starlette to serve the compiled UI, or use Vite for hot reload. When
 frontend/dist is absent Starlette serves the original HTML dashboard.
 
 For local dashboard development use a separate local database and disable
-Slack delivery even if the development environment enables it.
+Slack delivery. Keep `clanker.auto`, `clanker.allow_guide_refresh`,
+`clanker.allow_jellyfin_redeploy`, `clanker.vm_start_names` and
+`clanker.maintenance_actions` at their defaults in `secrets/dev/clanker.toml`.
 
 ```bash
-CLANKER_AUTO=false CLANKER_VM_START_NAMES= CLANKER_ALLOW_GUIDE_REFRESH=false CLANKER_ALLOW_JELLYFIN_REDEPLOY=false ./dev serve --no-notify
+./dev serve --no-notify
 ```
 
 This reads the configured systems and defaults to 127.0.0.1:8080 with
@@ -621,7 +628,7 @@ Only run these commands after configuring the target systems. They read the
 local guide file and contact Jellyfin. The Ubuntu client contacts the configured MCP server.
 
 ```bash
-uv run --locked --env-file ../secrets/dev/infra.env --env-file ../secrets/dev/credentials.env --env-file ../secrets/dev/clanker.env python -m clanker_on_call.checks
+CLANKER_CONFIG=../secrets/dev/clanker.toml uv run --locked python -m clanker_on_call.checks
 ./dev
 ```
 
@@ -630,49 +637,68 @@ The second polls until interrupted. Both commands are read-only.
 
 ## Configuration
 
-Settings can come from a TOML file organized by service, from environment
-variables, or both. Set `CLANKER_CONFIG` to the file's path. Start from
-[clanker.example.toml](clanker.example.toml), which lists every key. For each
-setting the environment wins, then the file, then the built-in default. An
-empty environment value counts as unset, so Compose placeholders such as
-`${NPM_IP:-}` let the file apply. Each file key maps to an existing variable,
-for example `services.npm.ip` to `NPM_IP` and `checks.npm-proxy.interval` to
-`CLANKER_INTERVAL_NPM_PROXY`.
+Every setting lives in one TOML file organized by service. `CLANKER_CONFIG`
+names the file and is the only environment variable the agent reads. Start
+from [clanker.example.toml](clanker.example.toml), which lists every key with
+its default. A missing key uses its default. Unknown keys and wrong types stop
+startup naming the key, never its value. The file is read once per process,
+so restart to apply changes. The Configuration page shows whether a settings
+file is loaded.
 
 Secrets never go in the file. A secret key takes a reference such as
-`api_key = { file = "jellyfin_api_key" }`, relative to the file's directory
-or absolute. A literal value is rejected. Unknown keys and wrong types stop
-startup with the key's name and never its value. The file is read once per
-process, so restart to apply changes. `./dev` sets `CLANKER_CONFIG` to
-`../secrets/dev/clanker.toml` when that file exists. The Configuration page
-shows whether a settings file is in use.
+`api_key = { file = "jellyfin_api_key" }`, relative to the file's directory or
+absolute. A literal value is rejected. Keep the file and its secrets outside
+version control.
 
-For environment variables, set `<NAME>` or a file path in `<NAME>_FILE`.
-File contents take precedence. Keep both secrets and local settings outside
-version control. The CLI reads settings when a command needs them.
-
-| Variable | Meaning |
+| Key | Meaning |
 | --- | --- |
-| JELLYFIN_API_HOST, JELLYFIN_API_KEY | Required host and API credential |
-| JELLYFIN_API_PORT, JELLYFIN_API_SCHEME | Default to 8096 and http |
-| VM_MCP_URL, VM_MCP_TOKEN | MCP endpoint including /mcp and bearer token |
-| XMLTV_PATH | Required only when CLANKER_INCLUDE_XMLTV is true |
-| GUIDE_CHANNELS | Comma-separated channel numbers |
-| GUIDE_MIN_DAYS | Minimum coverage, default 1 |
-| CHECK_INTERVAL | Fallback delay between observations in seconds, default 3600 |
-| CLANKER_INTERVAL_* | Optional per-check normal delay in seconds |
-| CLANKER_CONFIRMATION_INTERVAL | Optional maximum delay while pending or recovering |
+| `services.jellyfin.host`, `services.jellyfin.api_key` | Required host and API key |
+| `services.jellyfin.port`, `services.jellyfin.scheme` | Default to 8096 and http |
+| `services.ubuntu.mcp_url`, `services.ubuntu.mcp_token` | MCP endpoint including /mcp and bearer token |
+| `services.guide.xmltv_path` | Required only when `services.guide.include_xmltv` is true |
+| `services.guide.channels` | Channel numbers |
+| `services.guide.min_days` | Minimum coverage, default 1 |
+| `checks.interval` | Fallback delay between observations in seconds, default 3600 |
+| `checks.<check>.interval` | Optional per-check normal delay in seconds |
+| `checks.<check>.priority` | `low`, `medium` (default) or `high` |
+| `checks.confirmation_interval` | Optional maximum delay while pending or recovering |
 
-`Limits.from_env()` reads the following per-investigation ceilings.
+`[limits]` sets the per-investigation ceilings.
 
-| Setting | Default |
+| Key | Default |
 | --- | ---: |
-| CLANKER_MAX_TURNS | 8 |
-| CLANKER_MAX_CALLS | 16 |
-| CLANKER_DEADLINE_SECONDS | 120 |
-| CLANKER_TOOL_TIMEOUT_SECONDS | 15 |
-| CLANKER_MAX_RESULT_BYTES | 16384 |
-| CLANKER_MAX_OUTPUT_TOKENS | 2048 per turn |
+| `limits.max_turns` | 8 |
+| `limits.max_calls` | 16 |
+| `limits.deadline_seconds` | 120 |
+| `limits.tool_timeout_seconds` | 15 |
+| `limits.max_result_bytes` | 16384 |
+| `limits.max_output_tokens` | 2048 per turn |
+
+### Converting env files
+
+`python -m clanker_on_call.migrate_env` converts dotenv files into a settings
+file. It types each value, turns `*_FILE` secret paths into file references,
+validates the result with the agent's parser and writes it with owner-only
+permissions. It never opens secret files, and its report names settings
+without printing values. Anything it cannot convert, such as a literal
+secret, is listed for you to handle. It refuses to replace an existing file
+unless `--force` is given, which keeps a `.bak` copy. From `agent/`:
+
+```sh
+uv run --locked python -m clanker_on_call.migrate_env \
+  ../secrets/dev/infra.env ../secrets/dev/credentials.env ../secrets/dev/clanker.env \
+  --output ../secrets/dev/clanker.toml
+```
+
+For a deployment configured through Compose environment lines, capture the
+running container's environment. It holds file paths, not secret values. Use
+`--relative-to` for the directory the settings file will live in.
+
+```sh
+ssh nas 'sudo docker exec <container> env' > ../secrets/prod/container.env
+uv run --locked python -m clanker_on_call.migrate_env ../secrets/prod/container.env \
+  --output ../secrets/prod/clanker.toml --relative-to /run/secrets
+```
 
 ## Isolated Docker smoke test
 
@@ -681,14 +707,15 @@ It builds a local image for the current architecture and runs two successive
 non-root containers with networking disabled. Unavailable probes are expected.
 The test checks the dashboard, health route and SQLite persistence across
 recreation, then removes the temporary containers and volume. It keeps the
-local image. It uses no homelab settings or credentials and pushes nothing.
+local image. It writes a temporary settings file with dummy values, uses no homelab settings or
+credentials and pushes nothing.
 
 ## Optional TrueNAS SCALE 24.10 diagnostics
 
-Set TRUENAS_URL to the direct HTTPS origin including port, TRUENAS_CERT_SHA256
-to the verified leaf fingerprint (64 hex digits, optionally colon-separated)
-and TRUENAS_API_KEY to the raw key. Compose reads the key from
-`AGENT_DIR/secrets/truenas_api_key`. Leave the URL empty to disable this integration.
+Set `services.truenas.url` to the direct HTTPS origin including port,
+`services.truenas.cert_sha256` to the verified leaf fingerprint (64 hex digits,
+optionally colon-separated) and `services.truenas.api_key` to a file reference
+such as `{ file = "truenas_api_key" }`. Leave the URL empty to disable this integration.
 Treat the key as administrative. The upgrade preview uses a read-only POST. Optional Jellyfin redeploys and operator-approved Jellyfin catalog upgrades change app state.
 
 The SHA-256 pin replaces CA, expiry and hostname checks for this connection.
@@ -725,14 +752,15 @@ With TrueNAS configured, `get_truenas_vms` and the `truenas-vms` check share
 one selection policy. Each inventory read discovers guests through the pinned
 TrueNAS API, independently of guest MCP connectivity.
 
-```dotenv
-TRUENAS_VM_NAMES=build,media
-TRUENAS_VM_EXPECT_RUNNING=media
+```toml
+[services.truenas]
+vm_names = ["build", "media"]
+vm_expect_running = ["media"]
 ```
 
-Omit `TRUENAS_VM_NAMES` or set it to `*` for all VMs, including new guests.
+Omit `services.truenas.vm_names` or set it to `*` for all VMs, including new guests.
 A blank value also selects all. Otherwise use exact, comma-separated names.
-With `TRUENAS_VM_EXPECT_RUNNING` unset or blank, each poll uses the current
+With `services.truenas.vm_expect_running` unset or blank, each poll uses the current
 TrueNAS autostart flag as the default running expectation. A comma-separated
 list replaces that default for all selected guests. Set it to `@none` for
 inventory only. A stopped or suspended guest fails the check only when
@@ -746,7 +774,7 @@ All guests share one check and incident lifecycle.
 
 ### Optional TrueNAS VM startup
 
-With `CLANKER_AUTO=true`, set `CLANKER_VM_START_NAMES=build,media` to grant
+With `clanker.auto = true`, set `clanker.vm_start_names = "build,media"` to grant
 startup for specific monitored guests. Leave blank to disable. Wildcards
 are invalid. Clear the grant before planned downtime. Autostart alone
 cannot distinguish a maintenance shutdown from a failure.
@@ -767,16 +795,14 @@ application readiness remain independent checks. Beta mode honors grants.
 With Slack alerts enabled, the Docker image announces its version after
 every configured check has reported and all latest results are healthy.
 The message includes the configured automation grants, release link and
-optional dashboard link. Set `CLANKER_NOTIFY_DEPLOY=false` to opt out.
+optional dashboard link. Set `slack.notify_deploy = false` to opt out.
 A failing or unknown check delays the announcement. The readiness check
 covers monitoring only. Model access requires separate verification.
 
-Local runs skip deployment messages by default. To opt in for a beta run
-with the beta webhook and Slack alerts configured, use:
-
-```sh
-CLANKER_NOTIFY_DEPLOY=true ./dev serve --beta
-```
+Deployment messages are off unless `slack.notify_deploy = true`. Production
+settings should enable it. To try it in beta, enable it in
+`secrets/dev/clanker.toml` with the beta webhook and alerts configured, then run
+`./dev serve --beta`.
 
 SQLite tracks production and beta versions separately. The first notice
 has no previous version. Restarts on the same version are silent. Rolling
@@ -834,9 +860,9 @@ Dashboard refresh rereads the stored inventory. The first 20 eligible catalog
 updates in name order share a 45-second preview budget. Missing release notes
 do not indicate a low-risk update. The page defaults to read-only access.
 
-Optional Slack digests require both `CLANKER_SLACK_ALERTS=true` and
-`CLANKER_NOTIFY_APP_UPDATES=true`. Production uses a dedicated
-`APP_UPDATES_SLACK_WEBHOOK_URL_FILE` (Compose mounts
+Optional Slack digests require both `slack.alerts = true` and
+`slack.notify_app_updates = true`. Production uses a dedicated
+`slack.app_updates_webhook_url` (Compose mounts
 `/run/secrets/app_updates_slack_webhook_url`). Beta uses the beta Slack
 webhook. The first enabled scan announces outstanding updates. Subsequent
 digests cover changed versions or availability flags. Two successive image
@@ -845,7 +871,7 @@ is attempted once per change. Use `--no-notify` to suppress delivery.
 
 ### Upstream release review
 
-Set `CLANKER_RELEASE_REVIEW` in the runtime environment and restart the server.
+Set `clanker.release_review` in the runtime environment and restart the server.
 
 | Value | Behavior |
 |---|---|
@@ -862,12 +888,12 @@ lookup. Exact numeric tags with or without a leading v are eligible for both
 published releases and pre-releases. Drafts are excluded. The target notes can omit changes from intermediate releases.
 
 Assessment sends the public project, target version and release text to the
-configured provider. It uses model quota independently of `CLANKER_AUTO`,
+configured provider. It uses model quota independently of `clanker.auto`,
 `--no-notify` and incident limits. Beta also uses real upstream and model
 services when enabled. Each scan has a 90-second enrichment budget. Notes
 over 16,000 characters use the first 12,000 and last 4,000 characters in
 one assessment. The dashboard and Slack flag partial notes. SQLite limits
-attempts to `CLANKER_DAILY_RELEASE_REVIEWS` (default 8) per rolling 24 hours,
+attempts to `clanker.daily_release_reviews` (default 8) per rolling 24 hours,
 including failures, and caches
 successful assessments for 30 days. Changed notes can trigger a new review.
 
@@ -881,9 +907,9 @@ assessment alone does not trigger another notification.
 #### Add GitHub repositories
 
 The bundled [registry](clanker_on_call/repositories.toml) maps catalog names
-to GitHub repositories. Set `CLANKER_RELEASE_REGISTRY_PATH` to a local TOML
+to GitHub repositories. Set `clanker.release_registry_path` to a local TOML
 file to add entries or replace individual defaults. For example, set
-`CLANKER_RELEASE_REGISTRY_PATH=../secrets/dev/repositories.toml` in the local
+`clanker.release_registry_path = "../secrets/dev/repositories.toml"` in the local
 infrastructure settings when running from agent/. Compose can read
 `/run/secrets/repositories.toml` from the existing secrets mount.
 
@@ -909,7 +935,7 @@ capacity. Raising the daily limit does not clear a retry cooldown.
 
 ### Operator-approved maintenance
 
-Leave `CLANKER_MAINTENANCE_ACTIONS` empty to disable execution. Select a
+Leave `clanker.maintenance_actions` empty to disable execution. Select a
 comma-separated subset of the following operations to show previews in
 Maintenance. Every execution needs a fresh approval. Beta mode also targets
 the configured hosts. Notification settings do not restrict maintenance.
@@ -928,8 +954,8 @@ Any admitted identity can approve enabled actions. Active and paused
 playback, DVR recordings in progress or starting within 30 minutes, and
 unreadable DVR state block both a Jellyfin upgrade and a redeploy.
 
-Add `redeploy` to `CLANKER_MAINTENANCE_ACTIONS` to require approval for
-Jellyfin redeployment. This takes precedence over `CLANKER_ALLOW_JELLYFIN_REDEPLOY`
+Add `redeploy` to `clanker.maintenance_actions` to require approval for
+Jellyfin redeployment. This takes precedence over `clanker.allow_jellyfin_redeploy`
 on that agent. Disable the automatic grant on any other agent monitoring
 the same host. An open Jellyfin availability incident prompts a Slack check
 when interactive approvals are connected. Guide failures, external HTTPS
@@ -939,10 +965,10 @@ incident permits one submission. The `jellyfin` upgrade grant remains separate.
 Other catalog apps and standalone image pulls remain read-only.
 
 Ubuntu operations require the [separate guest listener](../ubuntu-mcp/README.md#optional-maintenance-listener).
-Set `UBUNTU_MAINTENANCE_URL` to its HTTPS /mcp endpoint on the same hostname
-as `VM_MCP_URL`. Set `UBUNTU_MAINTENANCE_TOKEN_FILE` to the separate credential
+Set `services.ubuntu.maintenance_url` to its HTTPS /mcp endpoint on the same hostname
+as `services.ubuntu.mcp_url`. Set `services.ubuntu.maintenance_token` to the separate credential
 (Compose uses `/run/secrets/ubuntu_maintenance_token`). For a private CA,
-set `UBUNTU_MAINTENANCE_CA_PATH` to its PEM file inside the agent container.
+set `services.ubuntu.maintenance_ca_path` to its PEM file inside the agent container.
 An empty guest allowlist permits previews without issuing an approval ID.
 The export timer must be active, the share mounted and the last export
 successful and idle. Updates can restart services. Monitoring continues
@@ -983,12 +1009,14 @@ to channel members. The detailed plan opens for the authorized member only.
    No inbound callback or Cloudflare Access exception is required.
 2. In Basic Information generate an app-level token with `connections:write`.
    Store that token (`xapp-`) and the installed bot token (`xoxb-`) in separate
-   private files. Use the file paths in [the credential example](config/credentials.env.example).
+   private files and reference them as `bot_token` and `app_token` under
+   `[slack.beta_approvals]` (or `[slack.approvals]` for production).
    Keep tokens out of Git, chat and Actions.
 3. Copy the workspace ID (T), app ID (A), channel ID (C or G) and approver
-   member ID (U or W) into the matching [infrastructure settings](config/infra.env.example).
-   Set `BETA_CLANKER_SLACK_APPROVALS=true` and start `./dev serve --beta`.
-   Beta uses only `BETA_` settings. Run one receiver per app. For production
+   member ID (U or W) into the same table as `team_id`, `app_id`,
+   `channel_id` and `user_id`.
+   Set `slack.beta_approvals.enabled = true` and start `./dev serve --beta`.
+   Beta uses only `[slack.beta_approvals]`. Run one receiver per app. For production
    create a separate Slack app, remove the beta prefix from settings and mount
    `slack_approval_bot_token` and `slack_approval_app_token` under `/run/secrets`.
 4. Look in the approval channel for eligible actions. Preview-only scopes
@@ -1013,7 +1041,7 @@ Slack references — [Socket Mode](https://docs.slack.dev/apis/events-api/using-
 [posting cards](https://docs.slack.dev/reference/methods/chat.postMessage/),
 [interactive modals](https://docs.slack.dev/reference/methods/views.open/).
 
-For a connection test, leave `CLANKER_MAINTENANCE_ACTIONS` empty. Start
+For a connection test, leave `clanker.maintenance_actions` empty. Start
 `./dev serve --beta` with beta Slack approvals enabled. Look for
 `Slack approvals connected · Beta · connection only` or open Configuration
 and check Slack approval connection. This verifies Socket Mode without

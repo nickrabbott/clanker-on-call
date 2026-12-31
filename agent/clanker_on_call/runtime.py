@@ -69,7 +69,7 @@ class Runtime:
             if any(not name or "*" in name for name in self.vm_starts) or not get_setting("TRUENAS_URL", ""):
                 raise SettingError("VM startup requires exact guest names and TRUENAS_URL")
         self.allow_refresh = get_setting("CLANKER_ALLOW_GUIDE_REFRESH", "false").lower() == "true"
-        self.limits = Limits.from_env()
+        self.limits = Limits.from_settings()
         self.daily = positive("CLANKER_DAILY_RUNS", DEFAULT_DAILY_RUNS)
         self.checks = load_checks()
         self.service_secrets = (get_setting("JELLYFIN_API_KEY"), get_setting("VM_MCP_TOKEN"))

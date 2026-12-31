@@ -1,8 +1,8 @@
-"""Optional TOML settings file, organized by service.
+"""TOML settings file, organized by service. The only source of configuration.
 
-CLANKER_CONFIG names the file. Each known key maps to an existing setting name,
-so every loader keeps reading through config.get_setting(). Precedence is:
-environment variable, then this file, then the built-in default.
+CLANKER_CONFIG names the file. It is the one environment variable the agent
+reads. Each key maps to an internal setting name, so every loader reads
+through config.get_setting(). A missing key falls back to the built-in default.
 
 Secrets never appear in the file. A secret key must be a reference such as
 api_key = { file = "../jellyfin_api_key" }, resolved relative to the file's
@@ -133,6 +133,25 @@ CHECK_KEYS = {"interval": ("CLANKER_INTERVAL_", "int"), "priority": ("CLANKER_PR
 CHECK_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 
 
+def key_for(name: str) -> str:
+    """The TOML key for an internal setting name, for messages people read."""
+    secret = name.endswith("_FILE")
+    base = name[:-5] if secret else name
+    for section, keys in SECTIONS.items():
+        for key, (setting, _) in keys.items():
+            if setting == base:
+                return f"{section}.{key}"
+    for field, (prefix, _) in CHECK_KEYS.items():
+        if base.startswith(prefix) and len(base) > len(prefix):
+            return f"checks.{base[len(prefix):].lower().replace('_', '-')}.{field}"
+    return name
+
+
+def describe(message: str) -> str:
+    """Replace internal setting names in a message with their TOML keys."""
+    return re.sub(r"\b[A-Z][A-Z0-9_]{2,}\b", lambda match: key_for(match.group()), message)
+
+
 class SettingsFileError(ValueError):
     """Safe to display. Names the key, never the value."""
 
@@ -211,7 +230,7 @@ def _load(path: str) -> dict[str, str]:
 
 
 def file_settings() -> dict[str, str]:
-    """Settings from CLANKER_CONFIG, or none when it is unset."""
+    """Settings from CLANKER_CONFIG, or none when it is unset. Every setting then uses its default."""
     path = os.environ.get("CLANKER_CONFIG", "").strip()
     if not path:
         return {}

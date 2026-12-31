@@ -98,7 +98,7 @@ def test_beta_routing(tmp_path, monkeypatch):
     secret = tmp_path / "beta"
     monkeypatch.setenv("BETA_SLACK_WEBHOOK_URL_FILE", str(secret))
     with patch.object(SlackWebhook, "send", autospec=True) as send:
-        with pytest.raises(SettingError, match="BETA_SLACK_WEBHOOK_URL_FILE"):
+        with pytest.raises(SettingError, match="slack.beta_webhook_url"):
             cli(["notify", "test", "--beta"])
         send.assert_not_called()
         beta = URL.replace("channel", "beta")

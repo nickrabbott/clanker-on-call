@@ -15,18 +15,37 @@ if [ -n "${EXPECTED_RELEASE_TAG:-}" ]; then
 fi
 volume=$(docker volume create)
 container=
+# A settings file with dummy values, readable by the container's non-root user.
+settings=$(mktemp -d)
+chmod 755 "$settings"
+cat > "$settings/clanker.toml" <<'TOML'
+[clanker]
+data_dir = "/data"
+auto = false
+[services.jellyfin]
+host = "127.0.0.1"
+api_key = { file = "jellyfin_api_key" }
+[services.guide]
+channels = ["1"]
+include_xmltv = false
+[services.ubuntu]
+mcp_url = "http://127.0.0.1:8765/mcp"
+mcp_token = { file = "vm_mcp_token" }
+TOML
+echo unused > "$settings/jellyfin_api_key"
+echo unused > "$settings/vm_mcp_token"
+chmod 644 "$settings"/*
 cleanup() {
     if [ -n "$container" ]; then docker rm -f "$container" >/dev/null; fi
     docker volume rm "$volume" >/dev/null
+    rm -rf "$settings"
 }
 trap cleanup EXIT
 docker run --rm --network none -v "$volume:/data" "$image" chown 568:568 /data
 for round in 1 2; do
     container=$(docker run -d --network none --user 568:568 --read-only --tmpfs /tmp \
         --cap-drop ALL --security-opt no-new-privileges:true -v "$volume:/data" \
-        -e CLANKER_DATA=/data -e CLANKER_AUTO=false -e CLANKER_INCLUDE_XMLTV=false \
-        -e JELLYFIN_API_HOST=127.0.0.1 -e JELLYFIN_API_KEY=unused -e GUIDE_CHANNELS=1 \
-        -e VM_MCP_URL=http://127.0.0.1:8765/mcp -e VM_MCP_TOKEN=unused \
+        -v "$settings:/run/secrets:ro" -e CLANKER_CONFIG=/run/secrets/clanker.toml \
         "$image" python -m clanker_on_call serve)
     docker exec -i "$container" python - "$round" <<'PY' || { docker logs "$container"; exit 1; }
 import json, sys, time

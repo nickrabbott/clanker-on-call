@@ -1,4 +1,5 @@
 import tomllib
+from pathlib import Path
 
 import pytest
 
@@ -95,3 +96,21 @@ def test_dotenv_parsing(tmp_path):
     path = tmp_path / "x.env"
     path.write_text("A=1\n  export B = two words \n# C=3\nnot a line\nD='quoted # kept'\nE=value # dropped\n")
     assert read_env(path) == {"A": "1", "B": "two words", "D": "quoted # kept", "E": "value"}
+
+
+def test_production_capture_uses_bare_names(tmp_path, capsys):
+    # The shape of `docker exec <container> env`: absolute secret paths, plus unrelated variables.
+    captured = tmp_path / "container.env"
+    captured.write_text(
+        "PATH=/app/.venv/bin:/usr/bin\nHOSTNAME=abc123\nCLANKER_DATA=/data\nCLANKER_NOTIFY_DEPLOY=true\n"
+        "JELLYFIN_API_KEY_FILE=/run/secrets/jellyfin_api_key\nXMLTV_PATH=/xmltv/xmltv.xml\n"
+        "VM_MCP_URL=http://192.0.2.10:8765/mcp\nCLANKER_PRIORITY_JELLYFIN=medium\n"
+    )
+    assert migrate([captured], tmp_path / "clanker.toml", tmp_path, False, Path("/run/secrets")) == 0
+    data = tomllib.loads((tmp_path / "clanker.toml").read_text())
+    assert data["services"]["jellyfin"]["api_key"] == {"file": "jellyfin_api_key"}
+    assert data["clanker"]["data_dir"] == "/data"
+    assert data["slack"]["notify_deploy"] is True
+    assert data["checks"]["jellyfin"]["priority"] == "medium"
+    report = capsys.readouterr().out
+    assert "PATH: no settings file key" in report and "abc123" not in report

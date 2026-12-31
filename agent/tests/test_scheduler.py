@@ -27,7 +27,7 @@ def test_schedule_settings(monkeypatch):
     assert Schedule(5, 20).delay(IncidentState.PENDING) == 5
     for bad in ("0", "-1", "15.5", "once"):
         monkeypatch.setenv(key, bad)
-        with pytest.raises(SettingError, match=key):
+        with pytest.raises(SettingError, match="checks.jellyfin-guide.interval"):
             load_schedule("jellyfin-guide", 300)
 
 

@@ -31,10 +31,10 @@ def test_budget_configuration(monkeypatch, tmp_path):
     path.write_text("4\n")
     monkeypatch.setenv("CLANKER_MAX_TURNS", "2")
     monkeypatch.setenv("CLANKER_MAX_TURNS_FILE", str(path))
-    assert Limits.from_env().max_turns == 4
+    assert Limits.from_settings().max_turns == 4
     path.write_text("0")
     with pytest.raises(ValidationError):
-        Limits.from_env()
+        Limits.from_settings()
 
 
 def test_default_polling_only_checks(monkeypatch, caplog):

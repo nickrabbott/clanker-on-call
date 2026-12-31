@@ -1,39 +1,18 @@
 #!/bin/sh
-# Keep relative *_FILE and database paths anchored to agent/.
+# Run the agent locally with secrets/dev/clanker.toml.
+# Secret references in that file are relative to its directory.
 set -eu
 cd "$(dirname "$0")"
-setdir=../secrets/dev
-# Optional settings file. Environment values from the env files below still win.
-if [ -z "${CLANKER_CONFIG:-}" ] && [ -f "$setdir/clanker.toml" ]; then
-    CLANKER_CONFIG="$(pwd)/$setdir/clanker.toml"
-    export CLANKER_CONFIG
+config=../secrets/dev/clanker.toml
+if [ ! -f "$config" ]; then
+    echo "Create $config from clanker.example.toml." >&2
+    exit 1
 fi
-if [ ! -d "$setdir" ] && [ -f ../secrets/dev.env ]; then
-    exec uv run --locked --env-file ../secrets/dev.env python -m clanker_on_call "$@"
-fi
-# Use whichever env files exist, so settings can move into clanker.toml one file at a time.
-# These fixed paths contain no spaces, so word splitting below is safe.
-files=""
 for name in infra credentials clanker; do
-    if [ -f "$setdir/$name.env" ]; then
-        files="$files $setdir/$name.env"
+    if [ -f "../secrets/dev/$name.env" ]; then
+        echo "Note: secrets/dev/$name.env is no longer read. Move its settings into clanker.toml." >&2
     fi
 done
-if [ -n "$files" ]; then
-    # Catch duplicates without printing the values.
-    awk '
-    /^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=/ {
-        key = $0
-        sub(/^[[:space:]]*(export[[:space:]]+)?/, "", key)
-        sub(/[[:space:]]*=.*/, "", key)
-        if (seen[key]++) {
-            print "Duplicate setting " key " in " FILENAME " line " FNR
-            exit 1
-        }
-    }' $files >&2
-fi
-envargs=""
-for file in $files; do
-    envargs="$envargs --env-file $file"
-done
-exec uv run --locked $envargs python -m clanker_on_call "$@"
+CLANKER_CONFIG="$(pwd)/$config"
+export CLANKER_CONFIG
+exec uv run --locked python -m clanker_on_call "$@"

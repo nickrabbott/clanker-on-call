@@ -7,7 +7,14 @@ Run from agent/:
         --output ../secrets/dev/clanker.toml
 
 Secret *_FILE paths become { file = "..." } references relative to the output
-file. Secret files are never opened. The report names settings but never
+file, or to --relative-to when the file will live elsewhere. For production,
+capture the running container's environment (it holds file paths, not secret
+values) and point --relative-to at the directory the file will sit in:
+
+    ssh nas 'sudo docker exec <container> env' > ../secrets/prod/container.env
+    uv run --locked python -m clanker_on_call.migrate_env ../secrets/prod/container.env \\
+        --output ../secrets/prod/clanker.toml --relative-to /run/secrets
+ Secret files are never opened. The report names settings but never
 prints a value. Anything that cannot move (a literal secret, a value of the
 wrong type or a name without a TOML key) stays in the env files, and the
 report lists it. The output is checked with the same parser the agent uses
@@ -134,7 +141,8 @@ def write_toml(tables: dict[str, dict]) -> str:
     return "\n".join(lines)
 
 
-def migrate(env_files: list[Path], output: Path, env_base: Path, force: bool) -> int:
+def migrate(env_files: list[Path], output: Path, env_base: Path, force: bool,
+            relative_to: Path | None = None) -> int:
     env: dict[str, str] = {}
     duplicates = []
     for path in env_files:
@@ -143,7 +151,8 @@ def migrate(env_files: list[Path], output: Path, env_base: Path, force: bool) ->
                 duplicates.append(name)
             env[name] = value
     output = output.resolve()
-    tables, moved, kept = convert(env, env_base.resolve(), output.parent)
+    # Secret references resolve against the file's final directory, which may be on another machine.
+    tables, moved, kept = convert(env, env_base.resolve(), relative_to or output.parent)
     text = write_toml(tables)
     try:
         parse(tomllib.loads(text), output.parent)
@@ -179,8 +188,11 @@ if __name__ == "__main__":
     parser.add_argument("--env-base", type=Path, default=Path.cwd(),
                         help="directory that *_FILE paths are relative to (default: current directory)")
     parser.add_argument("--force", action="store_true", help="back up and replace an existing output file")
+    parser.add_argument("--relative-to", type=Path,
+                        help="directory the settings file will live in, e.g. /run/secrets in the container")
     arguments = parser.parse_args()
     missing = [str(path) for path in arguments.env_files if not path.is_file()]
     if missing:
         parser.error("cannot read " + ", ".join(missing))
-    sys.exit(migrate(arguments.env_files, arguments.output, arguments.env_base, arguments.force))
+    sys.exit(migrate(arguments.env_files, arguments.output, arguments.env_base, arguments.force,
+                     arguments.relative_to))
