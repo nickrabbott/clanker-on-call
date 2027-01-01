@@ -3,6 +3,7 @@
 import asyncio
 import json
 import math
+import re
 
 import httpx2
 from mcp import ClientSession, types
@@ -91,8 +92,18 @@ def parse_host(data) -> dict:
         "failed_units": failed,
         "reboot_required": data["reboot_required"],
         "time_synchronized": _optional(data.get("time_synchronized"), (bool,)),
+        "revision": _revision(data.get("revision")),
     }
 
+
+def _revision(value):
+    # Older servers send none. Anything unexpected is dropped rather than failing the health read.
+    if isinstance(value, str) and REVISION.fullmatch(value):
+        return value
+    return None
+
+
+REVISION = re.compile(r"^[0-9a-f]{7,40}(-dirty)?$|^unknown \(installed outside a Git checkout\)$")
 
 # Broad read-only diagnostics that take validated arguments. See ubuntu-mcp/readers.py.
 READERS = frozenset({"journal", "journal_span", "list_units", "unit_details", "read_file", "file_info",

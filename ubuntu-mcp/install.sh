@@ -64,6 +64,17 @@ echo "== MCP server"
 install -o root -g root -m 755 deploy/clanker-du /usr/local/sbin/clanker-du
 install -m 440 deploy/clanker-on-call-mcp.sudoers /etc/sudoers.d/clanker-on-call-mcp
 install -m 644 deploy/clanker-on-call-mcp.service /etc/systemd/system/
+# Record the installed revision. Root reads the caller's checkout, so trust it for this one read.
+# deploy-clanker replaces this with the SHA it verified.
+REVISION="unknown (installed outside a Git checkout)"
+if COMMIT=$(git -c safe.directory='*' rev-parse --short=12 HEAD 2>/dev/null); then
+  REVISION=$COMMIT
+  [[ -z $(git -c safe.directory='*' status --porcelain --untracked-files=no -- . 2>/dev/null) ]] ||
+    REVISION="$COMMIT-dirty"
+fi
+printf '%s\n' "$REVISION" > "$CONFIG/revision"
+chmod 644 "$CONFIG/revision"
+
 systemctl daemon-reload
 systemctl enable clanker-on-call-mcp.service
 systemctl restart clanker-on-call-mcp.service

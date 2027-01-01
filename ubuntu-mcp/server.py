@@ -30,6 +30,9 @@ HOST_DISKS = tuple(path for path in os.environ.get("HOST_DISKS", "/").split(",")
 NETWORK_FS = {"nfs", "nfs4", "cifs", "smb3", "smbfs", "fuse.sshfs", "9p", "ceph", "glusterfs"}
 PROC = Path("/proc")
 REBOOT_FLAG = Path("/var/run/reboot-required")
+# Written by install.sh, then by deploy-clanker with the SHA it verified.
+REVISION_FILE = Path("/etc/clanker-on-call-mcp/revision")
+REVISION = re.compile(r"^[0-9a-f]{7,40}(-dirty)?$|^unknown \(installed outside a Git checkout\)$")
 SYSTEM_STATES = {"initializing", "starting", "running", "degraded", "maintenance", "stopping", "offline"}
 COOLDOWN_SECONDS = 15 * 60
 MAX_LOG_LINES = 200
@@ -150,7 +153,8 @@ def host_status() -> dict:
 
     Disks are a fixed list of local mounts. Network filesystems are never
     statted. system_state is systemd's overall state: "degraded" means at
-    least one unit failed. Values that cannot be read are null.
+    least one unit failed. revision is the installed commit of this server.
+    Values that cannot be read are null.
     """
     uptime = float((PROC / "uptime").read_text().split()[0])
     loads = [float(value) for value in (PROC / "loadavg").read_text().split()[:3]]
@@ -173,7 +177,16 @@ def host_status() -> dict:
         "failed_units": None if failed is None else len([line for line in failed.splitlines() if line.strip()]),
         "reboot_required": REBOOT_FLAG.exists(),
         "time_synchronized": {"yes": True, "no": False}.get(synced),
+        "revision": installed_revision(),
     }
+
+
+def installed_revision():
+    try:
+        text = REVISION_FILE.read_text().strip()
+    except OSError:
+        return None
+    return text if REVISION.fullmatch(text) else None
 
 
 @mcp.tool()

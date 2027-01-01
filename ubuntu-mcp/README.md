@@ -185,8 +185,13 @@ diagnostic server with the recorded settings, then confirms the service is
 running and the installed `server.py` matches the commit. The last successful
 SHAs are in `/etc/clanker-on-call-mcp/revision` and
 `/etc/clanker-maintenance/revision`. A failed check requires inspection and does not
-automatically roll back. The last successful SHA is in
-`/etc/clanker-maintenance/revision`.
+automatically roll back.
+
+A hand install with `install.sh` records the checkout's commit in
+`/etc/clanker-on-call-mcp/revision`, marked `-dirty` when tracked files under
+`ubuntu-mcp/` differ from it, or `unknown` outside a Git checkout. A runner
+deployment then replaces it with the SHA it verified. `host_status` reports the
+recorded revision, and `doctor` shows it.
 
 ### Validate before granting writes
 

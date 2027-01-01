@@ -37,7 +37,7 @@ FIELDS = {
                              "duration_ms", "code"),
     "get_jellyfin_health": ("healthy", "status_code", "duration_ms"),
     "get_ubuntu_host": ("uptime_seconds", "cpus", "memory_available_percent", "swap_used_percent",
-                        "system_state", "failed_units", "reboot_required", "time_synchronized", "code"),
+                        "system_state", "failed_units", "reboot_required", "time_synchronized", "revision", "code"),
     "get_export_status": ("active_state", "result", "exit_code", "timer_active",
                           "timer_enabled", "share_mounted", "last_finished", "next_run"),
     "get_jellyfin_refresh_status": ("State", "CurrentProgressPercentage"),

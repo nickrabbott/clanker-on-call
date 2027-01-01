@@ -156,6 +156,7 @@ def host(tmp_path, monkeypatch):
     (tmp_path / "loadavg").write_text("0.50 0.75 1.00 2/300 4000\n")
     monkeypatch.setattr(server, "PROC", tmp_path)
     monkeypatch.setattr(server, "REBOOT_FLAG", tmp_path / "reboot-required")
+    monkeypatch.setattr(server, "REVISION_FILE", tmp_path / "revision")
     monkeypatch.setattr(server, "HOST_DISKS", ("/", "/mnt/xmltv", "/srv/data", "/missing"))
     monkeypatch.setattr(server.os, "cpu_count", lambda: 4)
     statted = []
@@ -189,6 +190,18 @@ def test_host_status_reads_fixed_sources(host):
     assert statted == ["/", "/srv/data"]
     assert status["system_state"] == "degraded" and status["failed_units"] == 1
     assert status["reboot_required"] is False and status["time_synchronized"] is True
+    assert status["revision"] is None
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("d1d52be0a1b2\n", "d1d52be0a1b2"), ("d1d52be0a1b2-dirty\n", "d1d52be0a1b2-dirty"),
+    ("0123456789abcdef0123456789abcdef01234567\n", "0123456789abcdef0123456789abcdef01234567"),
+    ("unknown (installed outside a Git checkout)\n", "unknown (installed outside a Git checkout)"),
+    ("not a revision\n", None),
+])
+def test_host_status_reports_the_installed_revision(host, tmp_path, text, expected):
+    (tmp_path / "revision").write_text(text)
+    assert server.host_status()["revision"] == expected
 
 
 def test_host_status_keeps_unknowns_null(host, tmp_path):
