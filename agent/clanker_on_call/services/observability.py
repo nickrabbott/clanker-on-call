@@ -185,3 +185,84 @@ class LokiReader:
                       for item in result if isinstance(item, dict)]
             return {"type": "metric", "series": series, "count": len(series)}
         raise ServiceError(f"Unsupported Loki result type {kind!r}")
+
+
+def _prometheus_error(error: HTTPError) -> dict:
+    # Prometheus explains rejected PromQL in JSON, such as a parse error position. It echoes only the query.
+    try:
+        data = json.loads(error.read(4000))
+        text = data.get("error") if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return {}
+    return {"reason": " ".join(str(text).split())[:400]} if text else {}
+
+
+class PrometheusReader:
+    """Read-only access to Prometheus's HTTP query API for investigations. GET only."""
+
+    def __init__(self, origin: str):
+        self.origin = origin
+
+    def _get(self, path: str, params: dict | list) -> object:
+        query = urllib.parse.urlencode(params, doseq=True)
+        request = urllib.request.Request(f"{self.origin}{path}?{query}" if query else f"{self.origin}{path}")
+        with open_response(request, "Prometheus", timeout=QUERY_TIMEOUT_SECONDS,
+                           error_details=_prometheus_error) as response:
+            body = response.read(QUERY_LIMIT + 1)
+        if len(body) > QUERY_LIMIT:
+            raise ServiceError("Prometheus response too large; narrow the query or time range")
+        try:
+            data = json.loads(body)
+        except (ValueError, RecursionError):
+            raise ServiceError("Invalid response from Prometheus") from None
+        if not isinstance(data, dict) or data.get("status") != "success":
+            raise ServiceError("Unrecognized Prometheus response")
+        return data["data"]
+
+    def metrics(self, search: str, start: int, end: int) -> dict:
+        """Metric names containing search, with type and help, and the labels that tell series apart."""
+        window = {"start": start, "end": end}
+        names = self._get("/api/v1/label/__name__/values", window)
+        names = sorted(n for n in names if isinstance(n, str)) if isinstance(names, list) else []
+        needle = search.lower()
+        matched = [n for n in names if needle in n.lower()]
+        metadata = self._get("/api/v1/metadata", {})
+        metadata = metadata if isinstance(metadata, dict) else {}
+        metrics = []
+        for name in matched[:200]:
+            info = metadata.get(name) or [{}]
+            first = info[0] if isinstance(info, list) and info and isinstance(info[0], dict) else {}
+            metrics.append({"name": name, "type": first.get("type"), "help": (first.get("help") or "")[:200]})
+        labels = {}
+        label_names = self._get("/api/v1/labels", window)
+        for label in [n for n in label_names if isinstance(n, str) and n != "__name__"][:40] \
+                if isinstance(label_names, list) else []:
+            values = self._get(f"/api/v1/label/{urllib.parse.quote(label, safe='')}/values", window)
+            values = [v for v in values if isinstance(v, str)] if isinstance(values, list) else []
+            labels[label] = {"values": values[:20], "count": len(values)}
+        return {"metrics": metrics, "matched": len(matched), "total_metrics": len(names), "labels": labels}
+
+    def query(self, promql: str, start: int | None, end: int, step: int) -> dict:
+        """An instant query when start is None, otherwise a range query. Times in seconds."""
+        if start is None:
+            data = self._get("/api/v1/query", {"query": promql, "time": end, "timeout": "20s"})
+        else:
+            data = self._get("/api/v1/query_range", {"query": promql, "start": start, "end": end, "step": step,
+                                                     "timeout": "20s"})
+        if not isinstance(data, dict):
+            raise ServiceError("Unrecognized Prometheus response")
+        kind, result = data.get("resultType"), data.get("result")
+        stamp = lambda seconds: datetime.fromtimestamp(float(seconds), UTC).isoformat(timespec="seconds")  # noqa: E731
+        if kind == "scalar" or kind == "string":
+            return {"type": kind, "time": stamp(result[0]), "value": result[1]}
+        if not isinstance(result, list):
+            raise ServiceError("Unrecognized Prometheus response")
+        if kind == "vector":
+            series = [{"metric": item.get("metric"), "time": stamp(item["value"][0]), "value": item["value"][1]}
+                      for item in result if isinstance(item, dict) and isinstance(item.get("value"), list)]
+            return {"type": "instant", "series": series, "count": len(series)}
+        if kind == "matrix":
+            series = [{"metric": item.get("metric"), "values": [[stamp(t), v] for t, v in item.get("values") or []]}
+                      for item in result if isinstance(item, dict)]
+            return {"type": "range", "step_seconds": step, "series": series, "count": len(series)}
+        raise ServiceError(f"Unsupported Prometheus result type {kind!r}")

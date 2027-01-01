@@ -118,6 +118,9 @@
 [services.loki]
 # url = "http://192.0.2.7:3100"
 
+[services.prometheus]
+# url = "http://192.0.2.7:30104"
+
 [services.calibre_web]
 # url = "http://192.0.2.9:8083"
 

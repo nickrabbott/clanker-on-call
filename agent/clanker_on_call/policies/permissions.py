@@ -46,6 +46,8 @@ class GuideReads:
         "truenas_get",
         # Loki's read API: any LogQL query within time, entry and size bounds.
         "loki_labels", "loki_query",
+        # Prometheus's query API: metric discovery and PromQL over at most 30 days.
+        "prometheus_metrics", "prometheus_query",
     })
 
     def evaluate(self, incident: Incident, tool_spec: ToolSpec, arguments: Arguments) -> PolicyDecision:

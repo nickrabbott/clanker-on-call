@@ -1,4 +1,4 @@
-"""Read-only Grafana and Loki tools."""
+"""Read-only Grafana, Loki and Prometheus tools."""
 
 import asyncio
 import re
@@ -9,7 +9,7 @@ from typing import Literal
 from pydantic import Field, JsonValue
 
 from clanker_on_call.services.errors import ServiceError
-from clanker_on_call.services.observability import GrafanaClient, LokiClient, LokiReader
+from clanker_on_call.services.observability import GrafanaClient, LokiClient, LokiReader, PrometheusReader
 from clanker_on_call.tools.registry import Arguments, ToolSpec
 from clanker_on_call.tools.sanitize import clean, fit
 
@@ -146,3 +146,107 @@ class LokiQueryTool:
         result["duration_ms"] = round((time.monotonic() - began) * 1000)
         # Keep the newest lines when shortening: they are closest to the incident.
         return fit(clean(result, ()), self.budget, keep_end=True)
+
+
+STEP = re.compile(r"^(\d{1,5})(s|m|h)$")
+MAX_POINTS = 1000
+
+
+def seconds_window(since: str, until: str) -> tuple[int, int]:
+    start, end = window(since, until)
+    return start // 10**9, end // 10**9
+
+
+def step_seconds(step: str, start: int, end: int) -> int:
+    if step:
+        match = STEP.fullmatch(step)
+        if not match:
+            raise ValueError("step must look like 30s, 5m or 1h")
+        seconds = int(match[1]) * {"s": 1, "m": 60, "h": 3600}[match[2]]
+        if seconds < 1:
+            raise ValueError("step must be at least 1s")
+    else:
+        # About 120 points per series: enough to see a trend, small enough to read.
+        seconds = max(30, -(-(end - start) // 120))
+    if (end - start) // seconds > MAX_POINTS:
+        raise ValueError(f"That step gives more than {MAX_POINTS} points per series; use a larger step")
+    return seconds
+
+
+class PrometheusMetricsArguments(Arguments):
+    search: str = Field("", max_length=100, pattern=r"^[A-Za-z0-9_:]*$",
+                        description="Text the metric name must contain, such as memory, systemd or filesystem. "
+                                    "Empty lists the first 200.")
+    since: str = Field("24h", max_length=40, description=TIME_HELP)
+
+
+class PrometheusQueryArguments(Arguments):
+    query: str = Field(min_length=1, max_length=2000, description=(
+        'PromQL, such as node_memory_MemAvailable_bytes{host="ubuntu-vm"}, '
+        'rate(node_cpu_seconds_total{mode="iowait"}[5m]) or node_systemd_unit_state{state="failed"} == 1.'))
+    since: str = Field("", max_length=40, description=(
+        "Start of a range query: " + TIME_HELP + " Empty runs an instant query at until, or now."))
+    until: str = Field("", max_length=40, description="End of the range, or the instant, in the same forms. "
+                                                       "Empty means now.")
+    step: str = Field("", max_length=10, description="Resolution of a range query, such as 1m or 1h. "
+                                                     "Empty picks about 120 points.")
+
+
+class PrometheusMetricsTool:
+    spec = ToolSpec(
+        name="prometheus_metrics",
+        description=(
+            "List metric names in Prometheus containing a search text, with type and help, and the labels that "
+            "tell series apart, such as host, job and groupname. Use it first to learn what is measured, then "
+            "write prometheus_query expressions from it."
+        ),
+        input_model=PrometheusMetricsArguments,
+    )
+
+    def __init__(self, reader: PrometheusReader, budget: int):
+        self.reader = reader
+        self.budget = budget
+
+    async def execute(self, arguments: PrometheusMetricsArguments) -> JsonValue:
+        try:
+            start, end = seconds_window(arguments.since, "")
+            result = await asyncio.to_thread(self.reader.metrics, arguments.search, start, end)
+        except ValueError as error:
+            return {"error": str(error)}
+        except ServiceError as error:
+            return {"error": str(error), **error.details}
+        return fit(clean(result, ()), self.budget, keep_end=False)
+
+
+class PrometheusQueryTool:
+    spec = ToolSpec(
+        name="prometheus_query",
+        description=(
+            "Run a read-only PromQL query over Prometheus metric history, up to 30 days. With since, returns time "
+            "series in chronological order, for seeing when memory, CPU, disk, pressure or unit state changed. "
+            "Without since, returns current values."
+        ),
+        input_model=PrometheusQueryArguments,
+    )
+
+    def __init__(self, reader: PrometheusReader, budget: int):
+        self.reader = reader
+        self.budget = budget
+
+    async def execute(self, arguments: PrometheusQueryArguments) -> JsonValue:
+        began = time.monotonic()
+        try:
+            if arguments.since:
+                start, end = seconds_window(arguments.since, arguments.until)
+                step = step_seconds(arguments.step, start, end)
+            else:
+                start, step = None, 0
+                end = int(instant(arguments.until, datetime.now(UTC)).timestamp()) if arguments.until \
+                    else int(time.time())
+            result = await asyncio.to_thread(self.reader.query, arguments.query, start, end, step)
+        except ValueError as error:
+            return {"error": str(error)}
+        except ServiceError as error:
+            return {"error": str(error), **error.details}
+        result["duration_ms"] = round((time.monotonic() - began) * 1000)
+        return fit(clean(result, ()), self.budget, keep_end=False)

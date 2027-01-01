@@ -107,6 +107,7 @@ SECTIONS: dict[str, dict[str, tuple[str, str]]] = {
     },
     "services.grafana": {"url": ("GRAFANA_URL", "str")},
     "services.loki": {"url": ("LOKI_URL", "str")},
+    "services.prometheus": {"url": ("PROMETHEUS_URL", "str")},
     "services.calibre_web": {"url": ("CALIBRE_WEB_URL", "str")},
     "services.cloudflare": {
         "account_id": ("CLOUDFLARE_ACCOUNT_ID", "str"),

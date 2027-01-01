@@ -130,6 +130,14 @@ with their stream labels. Both use Loki's read API only. Results are bounded,
 shortened to the newest lines when large, and secret-looking values are
 redacted. Whatever Promtail ships becomes visible without code changes.
 
+With `services.prometheus.url` set, investigations can read metric history.
+`prometheus_metrics` lists metric names matching a search, with type and help,
+and the labels that tell series apart. `prometheus_query` runs any PromQL
+expression, as an instant query or over a range of at most 30 days at a step
+that keeps each series to at most 1,000 points. Both use Prometheus's GET query
+API only; keep its admin API disabled. Whatever the exporters send becomes
+visible without code changes.
+
 With TrueNAS configured, `truenas_get` reads the TrueNAS REST API with GET:
 pools, datasets, disks, alerts, apps, VMs, services, network, shares,
 snapshots, replication, SMART results and jobs. TrueNAS serves some actions as
