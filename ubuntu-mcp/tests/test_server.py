@@ -117,7 +117,10 @@ def test_over_http(system):
                         return {t.name for t in tools.tools}, result.content[0].text
 
         names, text = asyncio.run(call())
-        assert names == {"tvguide_export_status", "tvguide_export_logs", "tvguide_rerun_export", "host_status"}
+        # An exact list, so a new tool is always a reviewed change.
+        assert names == {"tvguide_export_status", "tvguide_export_logs", "tvguide_rerun_export", "host_status",
+                         "journal", "journal_span", "list_units", "unit_details", "read_file", "file_info",
+                         "list_dir", "disk_usage", "packages", "package_owner"}
         assert text == "Export started."
     finally:
         web.should_exit = True

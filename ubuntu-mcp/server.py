@@ -1,7 +1,9 @@
-"""MCP server exposing a few narrow operations on the TV guide export.
+"""MCP server for investigating the Ubuntu VM.
 
-Runs on the Ubuntu VM. It accepts no commands, unit names or paths from the
-client: everything it can touch is fixed below or set by the installer.
+Runs on the Ubuntu VM. The TV guide tools accept no commands, unit names or
+paths from the client. The broad readers in readers.py accept validated unit
+names, time ranges and paths, and only read. The only operation that changes
+anything is tvguide_rerun_export.
 """
 
 import hmac
@@ -12,6 +14,7 @@ import threading
 import time
 from pathlib import Path
 
+import readers
 import uvicorn
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -218,6 +221,102 @@ class RequireToken:
                 await PlainTextResponse("Unauthorized", 401)(scope, receive, send)
                 return
         await self.app(scope, receive, send)
+
+
+def reader(function, *args, **kwargs):
+    # ReadError messages name the input and never file contents.
+    try:
+        return function(*args, **kwargs)
+    except readers.ReadError as error:
+        raise ToolError(str(error)) from None
+
+
+@mcp.tool()
+def journal(unit: str = "", since: str = "", until: str = "", priority: str = "", grep: str = "",
+            lines: int = 200, oldest_first: bool = False, boot: str = "") -> dict:
+    """Read the systemd journal for the whole VM or one unit.
+
+    since and until accept -7d, -12h, yesterday or 2024-01-31 08:00. priority
+    accepts a level such as err or a range such as warning..err. boot accepts
+    0 for the current boot, -1 for the one before, or a boot ID. grep is a
+    regular expression. Returns the newest lines (1 to 1000) unless
+    oldest_first reads from the start of the retained history.
+    """
+    return reader(readers.journal, unit, since, until, priority, grep, lines, oldest_first, boot)
+
+
+@mcp.tool()
+def journal_span(unit: str = "") -> dict:
+    """Report the first and last retained journal entries, for the VM or one unit, and how many boots are retained.
+
+    Use it to tell how long something has been happening, or when a unit last logged.
+    """
+    return reader(readers.journal_span, unit)
+
+
+@mcp.tool()
+def list_units(state: str = "", pattern: str = "") -> dict:
+    """List loaded systemd units with load, active and sub states.
+
+    state filters, for example failed, active or inactive. pattern is a glob
+    such as nessus* or *.timer.
+    """
+    return reader(readers.units, state, pattern)
+
+
+@mcp.tool()
+def unit_details(name: str) -> dict:
+    """Show one unit's state, result, restart count, timestamps, command, user, dependencies and unit file path and age."""
+    return reader(readers.unit, name)
+
+
+@mcp.tool()
+def read_file(path: str, lines: int = 200, offset: int = 0, grep: str = "", tail: bool = False) -> dict:
+    """Read text lines from a file under /var/log, /etc, the systemd unit directories, /opt, /srv or /usr/local.
+
+    gzip-rotated logs are decompressed. grep is a regular expression applied
+    before offset and lines (1 to 1000). tail returns the last matching lines.
+    Home directories and files holding secrets are refused. Secret-looking
+    values are redacted.
+    """
+    return reader(readers.read_file, path, lines, offset, grep, tail)
+
+
+@mcp.tool()
+def file_info(path: str) -> dict:
+    """Report whether a path exists, and its type, size, owner, mode and timestamps. Symlinks report their target.
+
+    Works on any path outside home directories. Reads no contents.
+    """
+    return reader(readers.file_info, path)
+
+
+@mcp.tool()
+def list_dir(path: str, limit: int = 200) -> dict:
+    """List a directory outside home directories, with each entry's type, size, owner and modification time."""
+    return reader(readers.list_dir, path, limit)
+
+
+@mcp.tool()
+def disk_usage(path: str = "/", depth: int = 1, top: int = 25) -> dict:
+    """Find the largest directories under a path on the same filesystem, with the filesystem's total and free space.
+
+    depth is 0 to 3. Directories the diagnostics account cannot read are
+    counted and excluded, so totals can be lower than used space.
+    """
+    return reader(readers.disk_usage, path, depth, top)
+
+
+@mcp.tool()
+def packages(pattern: str) -> dict:
+    """List installed Debian packages matching a glob, with version, status and when each was installed or last upgraded."""
+    return reader(readers.packages, pattern)
+
+
+@mcp.tool()
+def package_owner(path: str) -> dict:
+    """Report which installed package provides a path. A path no package owns was installed by hand."""
+    return reader(readers.package_owner, path)
 
 
 def build_app(token, host, port):

@@ -15,7 +15,7 @@ def extracted(target):
 def referenced(installer):
     text = (ROOT / installer).read_text()
     names = set(re.findall(r"\bdeploy/[\w.-]+", text))
-    names |= {name for name in ("server.py", "maintenance_server.py", "requirements.txt") if name in text}
+    names |= {name for name in ("server.py", "readers.py", "maintenance_server.py", "requirements.txt") if name in text}
     return names | {installer}
 
 
@@ -33,6 +33,19 @@ def test_maintenance_target_matches_the_original_deploy():
         else:
             expanded.add(name)
     assert expanded == extracted("maintenance")
+
+
+def local_imports(name):
+    text = (ROOT / name).read_text()
+    modules = set(re.findall(r"^(?:from|import) (\w+)", text, re.M))
+    return {f"{module}.py" for module in modules if (ROOT / f"{module}.py").is_file()}
+
+
+def test_every_shipped_module_ships_what_it_imports():
+    for target in ("mcp", "maintenance"):
+        shipped = {name for name in extracted(target) if name.endswith(".py") and "/" not in name}
+        for name in shipped:
+            assert local_imports(name) <= shipped, (target, name)
 
 
 def test_every_extracted_file_exists():

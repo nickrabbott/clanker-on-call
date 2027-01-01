@@ -1,7 +1,7 @@
 # Ubuntu MCP server
 
-The server exposes four operations to anyone holding its bearer token.
-The MCP client in Clanker on Call permits only the three diagnostic reads.
+The server exposes diagnostic reads and one operation to anyone holding its
+bearer token. The MCP client in Clanker on Call permits only the reads.
 
 | Tool | Effect |
 |---|---|
@@ -9,6 +9,36 @@ The MCP client in Clanker on Call permits only the three diagnostic reads.
 | `tvguide_export_logs` | Up to 200 recent log lines, with `DeviceAuth` redacted |
 | `tvguide_rerun_export` | Starts `tvguide.service`, at most once every 15 minutes |
 | `host_status` | Uptime, load, memory, swap, local disk usage, systemd state and failed unit count, pending reboot, clock sync |
+
+### Investigation readers
+
+Investigations read the VM the way an engineer would while debugging. These
+tools take arguments, and `readers.py` validates each one. They only read.
+
+| Tool | Reads |
+|---|---|
+| `journal` | The systemd journal for the VM or one unit, by time range, priority, boot or regular expression |
+| `journal_span` | First and last retained entries, and how many boots are retained |
+| `list_units`, `unit_details` | Unit states, results, restart counts, timestamps, commands, dependencies and unit file age |
+| `read_file` | Text under `/var/log`, `/etc`, the systemd unit directories, `/opt`, `/srv` and `/usr/local`, including rotated `.gz` logs |
+| `file_info`, `list_dir` | Metadata only: existence, type, size, owner, mode, timestamps and symlink targets |
+| `disk_usage` | The largest directories on one filesystem, and what the account could not read |
+| `packages`, `package_owner` | Installed packages with install times, and which package provides a path |
+
+Guardrails, enforced in code:
+
+- Paths are resolved, symlinks included, before they are checked. Home
+  directories are refused here, and `ProtectHome=yes` hides them from the service.
+- `/etc/shadow`, SSH host keys, `/etc/ssl/private`, `.key` files, files holding a
+  private key and the server's own token and settings are never read.
+- Values after words such as password, token, secret and API key, bearer
+  credentials and private keys are redacted.
+- Unit names, times, priorities and patterns must match strict forms, and
+  commands run as argument lists without a shell.
+- Output is bounded: at most 1,000 lines of at most 2,000 characters, and
+  commands time out within 25 seconds.
+- The service account reads the journal through `systemd-journal`, and
+  `/var/log` through `adm`. It cannot read files that neither grants.
 
 `host_status` reads `/proc`, `statvfs` and three fixed read-only `systemctl` and
 `timedatectl` queries. It measures only the mounts listed in `HOST_DISKS`

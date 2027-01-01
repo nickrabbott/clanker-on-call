@@ -49,7 +49,7 @@ if [[ ! -s "$CONFIG/token" ]]; then
 fi
 
 echo "== Python packages"
-install -m 644 server.py requirements.txt "$APP/"
+install -m 644 server.py readers.py requirements.txt "$APP/"
 [[ -x "$APP/venv/bin/pip" ]] || python3 -m venv "$APP/venv"
 "$APP/venv/bin/pip" install --quiet -r "$APP/requirements.txt"
 
