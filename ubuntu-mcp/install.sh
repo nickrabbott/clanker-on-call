@@ -1,9 +1,18 @@
 #!/usr/bin/env bash
-# Usage: sudo ./install.sh ../homelab.env
+# Usage: sudo ./install.sh SETTINGS_FILE   (first install)
+#        sudo ./install.sh                 (later installs reuse the recorded settings)
 set -euo pipefail
 
-SETTINGS=$(realpath "${1:?usage: sudo ./install.sh ../homelab.env}")
+RECORD=/etc/clanker-on-call-mcp/install.env
 [[ $EUID -eq 0 ]] || { echo "Run this with sudo" >&2; exit 1; }
+if [[ $# -ge 1 ]]; then
+  SETTINGS=$(realpath "$1")
+elif [[ -f $RECORD ]]; then
+  SETTINGS=$RECORD
+else
+  echo "No settings. Pass a settings file once: sudo ./install.sh ../ubuntu-mcp.env" >&2
+  exit 1
+fi
 cd "$(dirname "$(realpath "$0")")"
 
 # shellcheck source=/dev/null
@@ -61,5 +70,17 @@ systemctl restart clanker-on-call-mcp.service
 if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
   ufw allow from "$NAS_IP" to any port "$MCP_PORT" proto tcp
 fi
+
+# Record the settings so deployments through the runner need no settings file.
+umask 077
+{
+  printf 'VM_IP=%q\n' "$VM_IP"
+  printf 'NAS_IP=%q\n' "$NAS_IP"
+  printf 'HDHOMERUN_IP=%q\n' "$HDHOMERUN_IP"
+  printf 'MCP_PORT=%q\n' "$MCP_PORT"
+  printf 'XMLTV_MOUNT=%q\n' "$XMLTV_MOUNT"
+  printf 'HOST_DISKS=%q\n' "${HOST_DISKS:-/}"
+} > "$RECORD.new"
+mv "$RECORD.new" "$RECORD"
 
 echo "Installed. Follow the Verify section of README.md next."

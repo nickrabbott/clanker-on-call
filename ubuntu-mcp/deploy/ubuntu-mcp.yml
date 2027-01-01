@@ -1,5 +1,5 @@
 # Copy into .github/workflows/ in the PRIVATE deployment repository only.
-name: Deploy Ubuntu maintenance MCP
+name: Deploy Ubuntu services
 on:
   workflow_dispatch:
     inputs:
@@ -7,6 +7,12 @@ on:
         description: Reviewed 40-character Clanker on Call main commit after CI passes
         required: true
         type: string
+      target:
+        description: Which Ubuntu services to install from that commit
+        required: true
+        default: both
+        type: choice
+        options: [both, mcp, maintenance]
 permissions: {}
 concurrency:
   group: ubuntu-maintenance-deployment
@@ -22,6 +28,7 @@ jobs:
         shell: bash
         env:
           REVISION: ${{ inputs.revision }}
+          TARGET: ${{ inputs.target }}
         run: |
           set -euo pipefail
           if [[ "$REVISION" =~ ^[[:space:]]*([0-9a-f]{40})[[:space:]]*$ ]]; then
@@ -30,4 +37,5 @@ jobs:
             echo "::error::Expected the full 40-character lowercase commit SHA from clanker-on-call main."
             exit 1
           fi
-          printf '%s\n' "$REVISION" | sudo -n /usr/local/sbin/deploy-clanker-maintenance
+          [[ "$TARGET" =~ ^(both|mcp|maintenance)$ ]] || { echo "::error::Unknown target."; exit 1; }
+          printf '%s %s\n' "$REVISION" "$TARGET" | sudo -n /usr/local/sbin/deploy-clanker

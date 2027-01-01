@@ -14,7 +14,9 @@ cd "$(dirname "$(realpath "$0")")"
 umask 077
 rule=$(mktemp)
 trap 'rm -f -- "$rule"' EXIT
-printf '%s ALL=(root) NOPASSWD: /usr/local/sbin/deploy-clanker-maintenance ""\n' "$runner" > "$rule"
+# Exactly two commands, each without arguments: the combined deploy and the original maintenance deploy.
+printf '%s ALL=(root) NOPASSWD: /usr/local/sbin/deploy-clanker "", /usr/local/sbin/deploy-clanker-maintenance ""\n' \
+    "$runner" > "$rule"
 visudo -cf "$rule"
 config=/etc/clanker-maintenance
 if [[ ! -d $config ]]; then install -d -m 0700 "$config"; fi
@@ -23,5 +25,5 @@ if [[ -e $config/address ]]; then
 else
     printf '%s\n' "$host" > "$config/address"
 fi
-install -m 0755 deploy/deploy-clanker-maintenance /usr/local/sbin/
+install -m 0755 deploy/deploy-clanker-maintenance deploy/deploy-clanker /usr/local/sbin/
 install -m 0440 "$rule" /etc/sudoers.d/clanker-maintenance-deploy

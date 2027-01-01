@@ -58,6 +58,9 @@ sudo ./install.sh ../ubuntu-mcp.env
 ```
 
 The original export script is kept as `/opt/hdhomerun-xmltv/run.sh.bak`.
+The installer records its settings in `/etc/clanker-on-call-mcp/install.env`, so later
+installs, including deployments through the private runner, need no settings file:
+`sudo ./install.sh`.
 
 ## Verify without starting an export
 
@@ -114,14 +117,20 @@ sudo ./bootstrap-runner.sh gha-runner 192.0.2.10
 sudo -l -U gha-runner
 ```
 
-Bootstrap installs the fixed deploy command and a no-arguments sudo rule.
-Repeat only after reviewing changes to the wrapper. Restrict inbound TCP
+Bootstrap installs two fixed deploy commands and a sudo rule that allows each
+without arguments: `deploy-clanker`, which deploys the diagnostic MCP server,
+the maintenance listener or both, and the original `deploy-clanker-maintenance`.
+Repeat only after reviewing changes to either wrapper. The diagnostic server
+must have been installed by hand once with a settings file (see Install).
+`install.sh` records those settings in `/etc/clanker-on-call-mcp/install.env`,
+owned by root with mode 600, and later installs reuse them. The runner never
+supplies settings. Restrict inbound TCP
 8766 to authorized agent hosts before starting the listener. The installer
 does not edit firewall rules.
 
 After public CI passes, copy the full reviewed commit SHA from main. In the
-private repo select **Actions → Deploy Ubuntu maintenance MCP → Run workflow**
-and supply that SHA. The workflow ignores surrounding whitespace and rejects
+private repo select **Actions → Deploy Ubuntu services → Run workflow**,
+supply that SHA and choose a target: `both` (default), `mcp` or `maintenance`. The workflow ignores surrounding whitespace and rejects
 short or malformed SHAs. The root-owned wrapper fetches the current main tip
 independently, rejects mismatches and extracts only the deployment files.
 The runner cannot supply an installer path or repository URL. Public main
@@ -131,8 +140,12 @@ and revert the change on main and dispatch the resulting commit.
 The installer checks the SDK version, installs missing python3-apt if needed,
 and provisions a separate service user, sudo rule, token and one-year
 self-signed IP certificate. It preserves existing credentials and grants.
-Deployment restarts only the maintenance listener and verifies HTTPS returns
-401 without credentials. A failed check requires inspection and does not
+A maintenance deployment restarts only the maintenance listener and verifies
+HTTPS returns 401 without credentials. An MCP deployment reinstalls the
+diagnostic server with the recorded settings, then confirms the service is
+running and the installed `server.py` matches the commit. The last successful
+SHAs are in `/etc/clanker-on-call-mcp/revision` and
+`/etc/clanker-maintenance/revision`. A failed check requires inspection and does not
 automatically roll back. The last successful SHA is in
 `/etc/clanker-maintenance/revision`.
 
