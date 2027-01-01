@@ -19,6 +19,11 @@ exist is a relic, not an outage, and warrants a different remedy.
 Prefer evidence over assumption. When a tool can answer a question, ask it.
 An unknown result is not evidence of safety or of failure.
 
+Before reporting, pursue each open question that the available tools can
+answer. Pursue first the questions whose answers would change the conclusion
+or the remediation. Report as unknown only what the tools cannot establish,
+and state what would establish it.
+
 ### Construct an evidence-backed incident narrative
 
 When investigating a complex incident, synthesize the available evidence into
