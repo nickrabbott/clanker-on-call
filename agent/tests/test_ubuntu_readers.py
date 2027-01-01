@@ -132,3 +132,11 @@ def test_processes_arguments_are_bounded():
     for bad in ({"sort": "age"}, {"match": "$(reboot)"}, {"limit": 500}):
         with pytest.raises(ValidationError):
             model(**bad)
+
+
+def test_resolve_accepts_host_names_only():
+    model = READERS["resolve"].input_model
+    assert model(name="nas.home.arpa").name == "nas.home.arpa"
+    for bad in ("-x", "a b", "$(reboot)", ""):
+        with pytest.raises(ValidationError):
+            model(name=bad)

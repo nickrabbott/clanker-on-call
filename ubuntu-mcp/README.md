@@ -26,6 +26,9 @@ tools take arguments, and `readers.py` validates each one. They only read.
 | `packages`, `package_owner` | Installed packages with install times, and which package provides a path |
 | `processes` | Processes now, by CPU over a one-second sample or by memory, with state counts and redacted command lines |
 | `resources` | Load, CPU split including iowait and steal, memory, swap, pressure stall averages, open files and OOM kills |
+| `network`, `connections` | Interfaces, routes, DNS servers, listening sockets, and established connections by peer and service port |
+| `mounts` | The host's mount table, with space and inode use for local filesystems; network shares are never measured |
+| `resolve` | A host name looked up through the VM's own resolver |
 
 Guardrails, enforced in code:
 

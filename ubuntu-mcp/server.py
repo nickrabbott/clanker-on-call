@@ -353,6 +353,33 @@ def resources() -> dict:
     return reader(readers.resources)
 
 
+@mcp.tool()
+def network() -> dict:
+    """Report interfaces with addresses and state, routes, DNS servers per link and listening TCP and UDP sockets."""
+    return reader(readers.network)
+
+
+@mcp.tool()
+def connections(limit: int = 50) -> dict:
+    """Count TCP sockets by state and group established connections by peer and service port, inbound or outbound."""
+    return reader(readers.connections, limit)
+
+
+@mcp.tool()
+def mounts() -> dict:
+    """List the host's mounts with source, type and read-only flag, and space and inode use for local filesystems.
+
+    Network filesystems are listed but never measured, so a hung share cannot stall the read.
+    """
+    return reader(readers.mounts)
+
+
+@mcp.tool()
+def resolve(name: str) -> dict:
+    """Resolve a host name through the VM's own resolver, as its services would, with the time taken."""
+    return reader(readers.resolve, name)
+
+
 def build_app(token, host, port):
     if len(token) < 32:
         raise RuntimeError("The MCP token must be at least 32 characters")

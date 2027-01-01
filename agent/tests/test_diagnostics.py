@@ -132,9 +132,9 @@ def test_complete_preflight_with_optional_checks_disabled(tmp_path, monkeypatch,
     monkeypatch.setattr(JellyfinClient, "refresh_task", lambda self: {"State": "Idle"})
     assert cli(["doctor"]) == 0
     text = capsys.readouterr().out
-    # Six Ubuntu readers answer without arguments. Six need arguments, so doctor skips them.
-    assert text.count("OK  ") == 14
-    assert text.count("SKIP") == 8
+    # Nine Ubuntu readers answer without arguments. Seven need arguments, so doctor skips them.
+    assert text.count("OK  ") == 17
+    assert text.count("SKIP") == 9
     assert "FAIL" not in text
     # A reachability probe, not a scan of the whole disk.
     assert probed["disk_usage"]["path"] == "/etc" and probed["disk_usage"]["depth"] == 0

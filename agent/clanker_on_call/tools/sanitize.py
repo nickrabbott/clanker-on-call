@@ -32,7 +32,7 @@ def fit(result: dict, budget: int, keep_end: bool) -> dict:
 
     if size(result) <= budget:
         return result
-    key = next((k for k in ("entries", "lines", "units", "packages", "largest", "series", "processes") if isinstance(result.get(k), list)),
+    key = next((k for k in ("entries", "lines", "units", "packages", "largest", "series", "processes", "listening") if isinstance(result.get(k), list)),
                None)
     if key is None:
         return {"error": "Result too large; narrow the request"}

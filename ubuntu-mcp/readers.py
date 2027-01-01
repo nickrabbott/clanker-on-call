@@ -2,7 +2,7 @@
 
 The model may read what an engineer would read while debugging: the journal,
 systemd units, logs and configuration, file metadata, disk usage, packages,
-processes and resource pressure.
+processes, resource pressure, network state and mounts.
 Nothing here writes. Inputs are validated, paths are resolved before they are
 checked, outputs are bounded and common secret patterns are redacted. Home
 directories stay unreadable here and, independently, through the service's
@@ -609,3 +609,162 @@ def resources():
                 "guests. pressure avg10/60/300 is the share of time tasks stalled waiting for the resource. "
                 "Read kernel OOM messages with the journal.",
     }
+
+
+# Network and mounts. ip, ss and resolvectl run unprivileged: listening ports are visible, the
+# processes behind other users' sockets are not. Mounts come from PID 1's table, because this
+# service's own namespace hides homes and gives it a private /tmp.
+HOSTNAME = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,62}[A-Za-z0-9_])?(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,62}[A-Za-z0-9_])?)*\.?$")
+NETWORK_FS = {"nfs", "nfs4", "cifs", "smb3", "smbfs", "fuse.sshfs", "9p", "ceph", "glusterfs"}
+PSEUDO_FS = {"proc", "sysfs", "devtmpfs", "devpts", "securityfs", "cgroup", "cgroup2", "pstore", "bpf", "debugfs",
+             "tracefs", "configfs", "fusectl", "mqueue", "hugetlbfs", "autofs", "binfmt_misc", "nsfs", "efivarfs",
+             "squashfs", "rpc_pipefs", "fuse.portal", "ramfs"}
+
+
+def _json(command):
+    import json
+
+    output, error = _run(command, timeout=10)
+    try:
+        return json.loads("\n".join(output) or "[]")
+    except ValueError:
+        raise ReadError(f"{command[0]} returned unreadable output: {error.strip()[:200]}") from None
+
+
+def _endpoint(text):
+    host, _, port = text.rpartition(":")
+    return host.strip("[]"), port
+
+
+def _dns_servers():
+    output, _ = _run(["resolvectl", "dns"], timeout=10)
+    servers = {}
+    for line in output:
+        scope, _, addresses = line.partition(":")
+        if addresses.strip():
+            servers[scope.strip()] = addresses.split()
+    return servers
+
+
+def network():
+    """Interfaces with addresses and state, routes, DNS servers per link, and listening sockets."""
+    interfaces = [{
+        "name": item.get("ifname"), "state": item.get("operstate"), "mtu": item.get("mtu"),
+        "mac": item.get("address"),
+        "addresses": [f"{a.get('local')}/{a.get('prefixlen')}" for a in item.get("addr_info", [])],
+    } for item in _json(["ip", "-j", "address"])]
+    routes = [{key: item[key] for key in ("dst", "gateway", "dev", "protocol", "metric", "prefsrc") if key in item}
+              for item in _json(["ip", "-j", "route"])]
+    output, _ = _run(["ss", "-H", "-tuln"], timeout=10)
+    listening = []
+    for line in output:
+        fields = line.split()
+        if len(fields) >= 5:
+            address, port = _endpoint(fields[4])
+            listening.append({"protocol": fields[0], "address": address, "port": port})
+    listening.sort(key=lambda row: (row["protocol"], int(row["port"]) if row["port"].isdigit() else 0))
+    return {"interfaces": interfaces, "routes": routes, "dns_servers": _dns_servers(), "listening": listening,
+            "note": "Processes behind listening sockets are not shown; match ports with ubuntu_processes "
+                    "and unit configuration."}
+
+
+def connections(limit=50):
+    """TCP sockets by state, and the busiest remote peers of established connections."""
+    limit = _count(limit, 1, 200, "limit")
+    output, _ = _run(["ss", "-H", "-tan"], timeout=10, limit_lines=20000)
+    rows = []
+    for line in output:
+        fields = line.split()
+        if fields and fields[0] in ("tcp", "tcp6"):
+            fields = fields[1:]
+        if len(fields) >= 5:
+            rows.append(fields)
+    states = collections.Counter(fields[0] for fields in rows)
+    listening = {_endpoint(fields[3])[1] for fields in rows if fields[0] == "LISTEN"}
+    peers = collections.Counter()
+    for fields in rows:
+        if fields[0] != "ESTAB":
+            continue
+        peer, peer_port = _endpoint(fields[4])
+        local_port = _endpoint(fields[3])[1]
+        # Group by the service port: ours for inbound connections, theirs for outbound ones.
+        if local_port in listening:
+            peers[("inbound", peer, local_port)] += 1
+        else:
+            peers[("outbound", peer, peer_port)] += 1
+    return {
+        "states": dict(states), "total": sum(states.values()),
+        "entries": [{"direction": direction, "peer": peer, "service_port": port, "connections": count}
+                    for (direction, peer, port), count in peers.most_common(limit)],
+    }
+
+
+def mounts():
+    """The host's mounts with source, type and options, and space and inode use for local filesystems."""
+    rows = []
+    skipped = 0
+    try:
+        table, seen_from = _proc("1", "mountinfo"), "host"
+    except PermissionError:
+        table, seen_from = _proc("self", "mountinfo"), "diagnostics service namespace"
+    for line in table.splitlines():
+        fields = line.split()
+        if "-" not in fields:
+            continue
+        separator = fields.index("-")
+        target, options = fields[4].replace("\\040", " "), fields[5]
+        fstype, source = fields[separator + 1], fields[separator + 2]
+        if fstype in PSEUDO_FS:
+            skipped += 1
+            continue
+        row = {"target": target, "source": source, "type": fstype,
+               "read_only": options.split(",")[0] == "ro"}
+        if fstype in NETWORK_FS:
+            row["usage"] = "network filesystem not measured"
+        elif _within(target, HOMES):
+            row["usage"] = "hidden from the diagnostics service"
+        else:
+            try:
+                stats = os.statvfs(target)
+                total = stats.f_blocks * stats.f_frsize
+                used = (stats.f_blocks - stats.f_bfree) * stats.f_frsize
+                row.update({
+                    "size_gb": round(total / 1e9, 2),
+                    "used_percent": round(used / (used + stats.f_bavail * stats.f_frsize) * 100, 1)
+                    if used + stats.f_bavail else 0.0,
+                    "free_gb": round(stats.f_bavail * stats.f_frsize / 1e9, 2),
+                    "inodes_used_percent": round((stats.f_files - stats.f_ffree) / stats.f_files * 100, 1)
+                    if stats.f_files else None,
+                })
+            except OSError as error:
+                row["usage"] = f"not measured: {error.strerror}"
+        rows.append(row)
+    return {"seen_from": seen_from, "entries": rows, "count": len(rows), "pseudo_filesystems_skipped": skipped}
+
+
+def resolve(name):
+    """Resolve a host name through the VM's own resolver, as its services would."""
+    import socket
+    import threading
+
+    if not isinstance(name, str) or not HOSTNAME.fullmatch(name):
+        raise ReadError("Expected a host name")
+    result = {}
+
+    def lookup():
+        try:
+            answers = socket.getaddrinfo(name, None, proto=socket.IPPROTO_TCP)
+            result["addresses"] = sorted({answer[4][0] for answer in answers})
+        except socket.gaierror as error:
+            result["error"] = error.strerror
+
+    started = time.monotonic()
+    worker = threading.Thread(target=lookup, daemon=True)
+    worker.start()
+    worker.join(10)
+    elapsed = round((time.monotonic() - started) * 1000)
+    if worker.is_alive():
+        return {"name": name, "resolved": False, "error": "Lookup timed out after 10 s", "ms": elapsed}
+    if "error" in result:
+        return {"name": name, "resolved": False, "error": result["error"], "ms": elapsed}
+    return {"name": name, "resolved": True, "addresses": result["addresses"], "ms": elapsed}

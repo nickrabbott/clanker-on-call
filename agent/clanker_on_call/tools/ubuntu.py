@@ -77,6 +77,15 @@ class NoArguments(Arguments):
     pass
 
 
+class ConnectionsArguments(Arguments):
+    limit: int = Field(50, ge=1, le=200)
+
+
+class ResolveArguments(Arguments):
+    name: str = Field(min_length=1, max_length=253, pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$",
+                      description="Host name, such as nas.home.arpa or github.com.")
+
+
 class PackagesArguments(Arguments):
     pattern: Text = Field(min_length=1, description="Glob such as openssh* or *python3*.")
 
@@ -136,6 +145,22 @@ READERS = {
         "ubuntu_resources",
         "Report the Ubuntu VM's load, CPU time split over a one-second sample (including iowait and hypervisor "
         "steal), memory and swap, pressure stall averages, open files and OOM kills since boot.", NoArguments),
+    "network": ToolSpec(
+        "ubuntu_network",
+        "Report the Ubuntu VM's interfaces with addresses and link state, routes, DNS servers per link, and "
+        "listening TCP and UDP sockets.", NoArguments),
+    "connections": ToolSpec(
+        "ubuntu_connections",
+        "Count the Ubuntu VM's TCP sockets by state and group established connections by peer and service port, "
+        "inbound to the VM's listeners or outbound to other hosts.", ConnectionsArguments),
+    "mounts": ToolSpec(
+        "ubuntu_mounts",
+        "List the Ubuntu VM's mounts with source, type and read-only flag, with space and inode use for local "
+        "filesystems. Network shares are listed but never measured.", NoArguments),
+    "resolve": ToolSpec(
+        "ubuntu_resolve",
+        "Resolve a host name through the Ubuntu VM's own resolver, as its services would, with the time taken.",
+        ResolveArguments),
 }
 
 

@@ -197,7 +197,8 @@ def test_readers_are_advertised():
 
     names = {tool.name for tool in asyncio.run(server.mcp.list_tools())}
     assert {"journal", "journal_span", "list_units", "unit_details", "read_file", "file_info", "list_dir",
-            "disk_usage", "packages", "package_owner", "processes", "resources"} <= names
+            "disk_usage", "packages", "package_owner", "processes", "resources", "network", "connections", "mounts",
+            "resolve"} <= names
 
 
 # The privileged du wrapper and the reader's use of it.
@@ -417,3 +418,110 @@ def test_resources_names_an_unlimited_file_limit(proc):
     (proc / "sys" / "fs").mkdir(parents=True)
     write(proc / "sys" / "fs" / "file-nr", "1792\t0\t9223372036854775807\n")
     assert readers.resources()["open_files"] == {"open": 1792, "max": "unlimited"}
+
+
+IP_ADDRESS = """[{"ifindex":2,"ifname":"ens18","flags":["UP"],"mtu":1500,"operstate":"UP","address":"bc:24:11:00:00:01",
+"addr_info":[{"family":"inet","local":"192.0.2.54","prefixlen":24},{"family":"inet6","local":"fe80::1","prefixlen":64}]}]"""
+IP_ROUTE = """[{"dst":"default","gateway":"192.0.2.1","dev":"ens18","protocol":"dhcp","metric":100,"flags":[]},
+{"dst":"192.0.2.0/24","dev":"ens18","protocol":"kernel","prefsrc":"192.0.2.54","flags":[]}]"""
+SS_LISTEN = """\
+udp   UNCONN 0      0      127.0.0.53%lo:53        0.0.0.0:*
+tcp   LISTEN 0      4096   0.0.0.0:8080        0.0.0.0:*
+tcp   LISTEN 0      128    [::]:22            [::]:*"""
+SS_ALL = """\
+ESTAB 0 0 192.0.2.54:8080 192.0.2.4:51000
+ESTAB 0 0 192.0.2.54:8080 192.0.2.4:51001
+ESTAB 0 0 192.0.2.54:22 192.0.2.98:60000
+ESTAB 0 0 192.0.2.54:41000 192.0.2.4:2049
+TIME-WAIT 0 0 192.0.2.54:8080 192.0.2.4:50999
+LISTEN 0 128 0.0.0.0:22 0.0.0.0:*
+LISTEN 0 128 0.0.0.0:8080 0.0.0.0:*"""
+
+
+def fake_commands(monkeypatch, answers):
+    def run(command, **kwargs):
+        return answers[" ".join(command)].splitlines(), ""
+    monkeypatch.setattr(readers, "_run", run)
+
+
+def test_network_reports_interfaces_routes_dns_and_listeners(monkeypatch):
+    fake_commands(monkeypatch, {"ip -j address": IP_ADDRESS, "ip -j route": IP_ROUTE, "ss -H -tuln": SS_LISTEN,
+                                "resolvectl dns": "Global:\nLink 2 (ens18): 192.0.2.2 192.0.2.3"})
+    result = readers.network()
+    assert result["interfaces"] == [{"name": "ens18", "state": "UP", "mtu": 1500, "mac": "bc:24:11:00:00:01",
+                                     "addresses": ["192.0.2.54/24", "fe80::1/64"]}]
+    assert result["routes"][0] == {"dst": "default", "gateway": "192.0.2.1", "dev": "ens18", "protocol": "dhcp",
+                                   "metric": 100}
+    assert result["dns_servers"] == {"Link 2 (ens18)": ["192.0.2.2", "192.0.2.3"]}
+    assert result["listening"] == [{"protocol": "tcp", "address": "::", "port": "22"},
+                                   {"protocol": "tcp", "address": "0.0.0.0", "port": "8080"},
+                                   {"protocol": "udp", "address": "127.0.0.53%lo", "port": "53"}]
+
+
+def test_network_names_unreadable_command_output(monkeypatch):
+    fake_commands(monkeypatch, {"ip -j address": "not json"})
+    with pytest.raises(readers.ReadError, match="ip returned unreadable output"):
+        readers.network()
+
+
+def test_connections_count_states_and_busiest_peers(monkeypatch):
+    fake_commands(monkeypatch, {"ss -H -tan": SS_ALL})
+    result = readers.connections()
+    assert result["states"] == {"ESTAB": 4, "TIME-WAIT": 1, "LISTEN": 2} and result["total"] == 7
+    assert result["entries"] == [
+        {"direction": "inbound", "peer": "192.0.2.4", "service_port": "8080", "connections": 2},
+        {"direction": "inbound", "peer": "192.0.2.98", "service_port": "22", "connections": 1},
+        {"direction": "outbound", "peer": "192.0.2.4", "service_port": "2049", "connections": 1},
+    ]
+    with pytest.raises(readers.ReadError):
+        readers.connections(limit=0)
+
+
+MOUNTINFO_HOST = """\
+22 1 8:2 / / rw,relatime shared:1 - ext4 /dev/sda2 rw
+23 22 0:5 / /proc rw,nosuid shared:2 - proc proc rw
+24 22 0:40 / /mnt/xmltv rw,relatime shared:3 - nfs4 192.0.2.4:/mnt/tank/xmltv rw
+25 22 8:3 / /home rw,relatime shared:4 - ext4 /dev/sda3 rw
+26 22 7:1 / /snap/core/1 ro,nodev shared:5 - squashfs /dev/loop1 ro
+27 22 8:4 / /srv/read\\040only ro,relatime shared:6 - ext4 /dev/sda4 ro
+"""
+
+
+def test_mounts_measure_local_filesystems_only(proc, monkeypatch):
+    (proc / "1").mkdir(exist_ok=True)
+    write(proc / "1" / "mountinfo", MOUNTINFO_HOST)
+    monkeypatch.setattr(readers, "HOMES", ("/home",))
+    statted = []
+
+    class Stats:
+        f_frsize, f_blocks, f_bfree, f_bavail, f_files, f_ffree = 4096, 1000, 400, 300, 100, 25
+
+    monkeypatch.setattr(readers.os, "statvfs", lambda path: statted.append(path) or Stats())
+    result = readers.mounts()
+    rows = {row["target"]: row for row in result["entries"]}
+    assert result["seen_from"] == "host" and result["pseudo_filesystems_skipped"] == 2
+    assert rows["/"]["used_percent"] == 66.7 and rows["/"]["inodes_used_percent"] == 75.0
+    assert rows["/mnt/xmltv"]["usage"] == "network filesystem not measured"
+    assert rows["/mnt/xmltv"]["source"] == "192.0.2.4:/mnt/tank/xmltv"
+    assert rows["/home"]["usage"] == "hidden from the diagnostics service"
+    assert rows["/srv/read only"]["read_only"] is True
+    assert statted == ["/", "/srv/read only"]
+
+
+def test_resolve_validates_and_reports(monkeypatch):
+    import socket
+
+    for bad in ("-n evil", "a b", "x" * 300, "", "host;reboot"):
+        with pytest.raises(readers.ReadError):
+            readers.resolve(bad)
+    monkeypatch.setattr(socket, "getaddrinfo", lambda name, port, proto: [
+        (2, 1, 6, "", ("192.0.2.4", 0)), (2, 1, 6, "", ("192.0.2.4", 0))])
+    assert readers.resolve("nas.home.arpa")["addresses"] == ["192.0.2.4"]
+
+    def fail(name, port, proto):
+        raise socket.gaierror(-2, "Name or service not known")
+
+    monkeypatch.setattr(socket, "getaddrinfo", fail)
+    assert readers.resolve("missing.home.arpa") == {
+        "name": "missing.home.arpa", "resolved": False, "error": "Name or service not known",
+        "ms": readers.resolve("missing.home.arpa")["ms"]}
