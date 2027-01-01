@@ -16,7 +16,7 @@ from pathlib import Path
 from clanker_on_call import config
 from clanker_on_call.config import SettingError, get_setting
 from clanker_on_call.settings_file import (
-    SECTIONS, SettingsFileError, describe, file_reason, file_settings, key_for,
+    SECTIONS, SettingsFileError, describe, file_reason, file_settings, key_for, secret_reference,
 )
 
 PATH_SETTINGS = {name for keys in SECTIONS.values() for name, kind in keys.values() if kind == "path"}
@@ -77,7 +77,7 @@ def check() -> list[tuple[str, str, str]]:
         return [("FAIL", "settings", str(error))]
     rows.append(("OK", "settings", f"{len(flat)} settings read from {path}"))
 
-    for name in sorted(n for n in flat if n.endswith("_FILE")):
+    for name in sorted(n for n in flat if secret_reference(n)):
         try:
             config._read_secret(name[:-5], flat[name])
         except SettingError as error:

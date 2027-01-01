@@ -135,10 +135,18 @@ CHECK_KEYS = {"interval": ("CLANKER_INTERVAL_", "int"), "priority": ("CLANKER_PR
 CHECK_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 
 
+SECRET_SETTINGS = {name for keys in SECTIONS.values() for name, kind in keys.values() if kind == "secret"}
+
+
+def secret_reference(name: str) -> bool:
+    """NAME_FILE holds a secret's path only for secret settings. A check named
+    xmltv-file makes CLANKER_INTERVAL_XMLTV_FILE, which is an interval."""
+    return name.endswith("_FILE") and name[:-5] in SECRET_SETTINGS
+
+
 def key_for(name: str) -> str:
     """The TOML key for an internal setting name, for messages people read."""
-    secret = name.endswith("_FILE")
-    base = name[:-5] if secret else name
+    base = name[:-5] if secret_reference(name) else name
     for section, keys in SECTIONS.items():
         for key, (setting, _) in keys.items():
             if setting == base:

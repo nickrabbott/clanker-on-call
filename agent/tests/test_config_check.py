@@ -139,3 +139,11 @@ def test_cli_startup_error_names_setting_and_reason(tmp_path, monkeypatch, capsy
     error = capsys.readouterr().err
     assert "clanker.data_dir" in error and str(blocker) in error
     assert "Command failed (OSError)" not in error
+
+
+def test_check_names_ending_in_file_are_not_secrets(tmp_path, monkeypatch):
+    # Regression from the v0.7.1 deploy: [checks.xmltv-file] interval = 900 is CLANKER_INTERVAL_XMLTV_FILE.
+    write(tmp_path, monkeypatch, BASE.format(data=tmp_path / "data") + "\n[checks.xmltv-file]\ninterval = 900\n")
+    assert rows_for("FAIL", check()) == []
+    assert settings_file.key_for("CLANKER_INTERVAL_XMLTV_FILE") == "checks.xmltv-file.interval"
+    assert settings_file.key_for("JELLYFIN_API_KEY_FILE") == "services.jellyfin.api_key"
