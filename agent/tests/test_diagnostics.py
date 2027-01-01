@@ -129,8 +129,8 @@ def test_complete_preflight_with_optional_checks_disabled(tmp_path, monkeypatch,
     monkeypatch.setattr(JellyfinClient, "refresh_task", lambda self: {"State": "Idle"})
     assert cli(["doctor"]) == 0
     text = capsys.readouterr().out
-    # Four Ubuntu readers answer without arguments. Six need arguments, so doctor skips them.
-    assert text.count("OK  ") == 12
+    # Six Ubuntu readers answer without arguments. Six need arguments, so doctor skips them.
+    assert text.count("OK  ") == 14
     assert text.count("SKIP") == 8
     assert "FAIL" not in text
 

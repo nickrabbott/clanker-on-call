@@ -40,6 +40,7 @@ class GuideReads:
         # Broad read-only diagnostics on the Ubuntu VM. The server enforces paths and redaction.
         "ubuntu_journal", "ubuntu_journal_span", "ubuntu_list_units", "ubuntu_unit_details", "ubuntu_read_file",
         "ubuntu_file_info", "ubuntu_list_dir", "ubuntu_disk_usage", "ubuntu_packages", "ubuntu_package_owner",
+        "ubuntu_processes", "ubuntu_resources",
         # Loki's read API: any LogQL query within time, entry and size bounds.
         "loki_labels", "loki_query",
     })

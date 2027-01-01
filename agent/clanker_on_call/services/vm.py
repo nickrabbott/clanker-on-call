@@ -96,7 +96,7 @@ def parse_host(data) -> dict:
 
 # Broad read-only diagnostics that take validated arguments. See ubuntu-mcp/readers.py.
 READERS = frozenset({"journal", "journal_span", "list_units", "unit_details", "read_file", "file_info",
-                     "list_dir", "disk_usage", "packages", "package_owner"})
+                     "list_dir", "disk_usage", "packages", "package_owner", "processes", "resources"})
 
 
 def reader_payload(result) -> dict:

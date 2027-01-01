@@ -1,7 +1,8 @@
 """Broad read-only diagnostics for investigations on the Ubuntu VM.
 
 The model may read what an engineer would read while debugging: the journal,
-systemd units, logs and configuration, file metadata, disk usage and packages.
+systemd units, logs and configuration, file metadata, disk usage, packages,
+processes and resource pressure.
 Nothing here writes. Inputs are validated, paths are resolved before they are
 checked, outputs are bounded and common secret patterns are redacted. Home
 directories stay unreadable here and, independently, through the service's
@@ -16,6 +17,7 @@ import pwd
 import re
 import stat
 import subprocess
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -410,3 +412,199 @@ def package_owner(path):
     output, _ = _run(["dpkg", "-S", resolved])
     owners = [line.split(":", 1)[0] for line in output if ":" in line]
     return {"path": path, "packages": owners, "owned": bool(owners)}
+
+
+# Processes and resources come straight from /proc. Replaced in tests with a fake tree.
+PROC = "/proc"
+TICKS = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+PAGE = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
+# Long enough to see what is busy now, short enough to stay well inside the tool timeout.
+SAMPLE_SECONDS = 1.0
+MATCH = re.compile(r"^[A-Za-z0-9@._:/+ -]{1,100}$")
+MAX_COMMAND = 500
+STATES = {"R": "running", "S": "sleeping", "D": "uninterruptible (usually waiting on disk or network storage)",
+          "Z": "zombie", "T": "stopped", "t": "stopped by debugger", "I": "idle kernel thread", "X": "dead"}
+# Command-line flags take values after a space as well as after = or :.
+FLAG_SECRET = re.compile(r"(?i)(--?[\w.-]*(password|passwd|secret|token|api[_-]?key|credential)[\w.-]*)(\s+)(?!-)(\S+)")
+
+
+def _proc(*parts) -> str:
+    return Path(PROC, *parts).read_text(errors="replace")
+
+
+def _process_stat(pid):
+    """comm, state, ppid, cpu ticks, start ticks, rss pages and threads from /proc/<pid>/stat."""
+    raw = _proc(pid, "stat")
+    head, _, tail = raw.rpartition(")")
+    fields = tail.split()
+    return {"comm": head.partition("(")[2], "state": fields[0], "ppid": int(fields[1]),
+            "ticks": int(fields[11]) + int(fields[12]), "start": int(fields[19]), "threads": int(fields[17]),
+            "rss": int(fields[21])}
+
+
+def _sample():
+    processes = {}
+    for entry in os.scandir(PROC):
+        if entry.name.isdigit():
+            try:
+                processes[entry.name] = _process_stat(entry.name)
+            except (OSError, ValueError, IndexError):
+                continue  # Exited between listing and reading.
+    return processes
+
+
+def _process_user(pid):
+    try:
+        for line in _proc(pid, "status").splitlines():
+            if line.startswith("Uid:"):
+                uid = int(line.split()[1])
+                try:
+                    return pwd.getpwuid(uid).pw_name
+                except KeyError:
+                    return str(uid)
+    except OSError:
+        pass
+    return None
+
+
+def _command(pid, comm):
+    try:
+        raw = Path(PROC, pid, "cmdline").read_bytes()
+    except OSError:
+        raw = b""
+    text = raw.replace(b"\0", b" ").decode(errors="replace").strip()
+    if not text:
+        return f"[{comm}]"  # Kernel threads have no command line.
+    text = redact(FLAG_SECRET.sub(r"\1\3<redacted>", text))
+    return text if len(text) <= MAX_COMMAND else text[:MAX_COMMAND] + " …"
+
+
+def _meminfo():
+    values = {}
+    for line in _proc("meminfo").splitlines():
+        name, _, rest = line.partition(":")
+        parts = rest.split()
+        if parts and parts[0].isdigit():
+            values[name] = int(parts[0]) * 1024
+    return values
+
+
+def _boot_time():
+    for line in _proc("stat").splitlines():
+        if line.startswith("btime "):
+            return int(line.split()[1])
+    raise ReadError("Boot time unavailable")
+
+
+def processes(sort="cpu", match="", limit=25):
+    """Processes now, by current CPU (sampled over one second) or resident memory, with state counts."""
+    if sort not in ("cpu", "memory"):
+        raise ReadError("sort must be cpu or memory")
+    if match and not MATCH.fullmatch(match):
+        raise ReadError("match may hold letters, digits, spaces and @ . _ : / + - only")
+    limit = _count(limit, 1, 200, "limit")
+    before = _sample()
+    time.sleep(SAMPLE_SECONDS)
+    after = _sample()
+    boot = _boot_time()
+    total_memory = _meminfo().get("MemTotal") or 1
+    states = collections.Counter(STATES.get(p["state"], p["state"]) for p in after.values())
+    rows = []
+    for pid, current in after.items():
+        previous = before.get(pid)
+        # A process that started during the sample used all its ticks inside it.
+        used = current["ticks"] - (previous["ticks"] if previous and previous["start"] == current["start"] else 0)
+        rows.append((pid, current, used / TICKS / SAMPLE_SECONDS * 100 if SAMPLE_SECONDS else 0.0))
+    if sort == "cpu":
+        rows.sort(key=lambda row: (row[2], row[1]["rss"]), reverse=True)
+    else:
+        rows.sort(key=lambda row: row[1]["rss"], reverse=True)
+    selected = []
+    needle = match.lower()
+    for pid, current, cpu in rows:
+        command = _command(pid, current["comm"])
+        user = _process_user(pid)
+        if needle and needle not in f"{command} {current['comm']} {user}".lower():
+            continue
+        memory = current["rss"] * PAGE
+        selected.append({
+            "pid": int(pid), "ppid": current["ppid"], "user": user,
+            "state": STATES.get(current["state"], current["state"]),
+            "cpu_percent": round(cpu, 1), "memory_mb": round(memory / 1e6, 1),
+            "memory_percent": round(memory / total_memory * 100, 1), "threads": current["threads"],
+            "started": _iso(boot + current["start"] / TICKS), "command": command,
+        })
+        if len(selected) >= limit:
+            break
+    return {
+        "sorted_by": sort, "sample_seconds": SAMPLE_SECONDS, "cpu_count": os.cpu_count(),
+        "total_processes": len(after), "states": dict(states), "processes": selected,
+        "note": "cpu_percent is of one core, so a busy multithreaded process can exceed 100.",
+    }
+
+
+def _pressure(resource):
+    try:
+        text = _proc("pressure", resource)
+    except OSError:
+        return None
+    result = {}
+    for line in text.splitlines():
+        kind, *pairs = line.split()
+        values = dict(pair.split("=", 1) for pair in pairs)
+        result[kind] = {name: float(values[name]) for name in ("avg10", "avg60", "avg300") if name in values}
+    return result
+
+
+def _cpu_times():
+    for line in _proc("stat").splitlines():
+        if line.startswith("cpu "):
+            return [int(value) for value in line.split()[1:9]]
+    raise ReadError("CPU times unavailable")
+
+
+def resources():
+    """Load, CPU time split (sampled over one second), memory, swap, pressure, open files and OOM kills."""
+    before = _cpu_times()
+    time.sleep(SAMPLE_SECONDS)
+    after = _cpu_times()
+    deltas = [b - a for a, b in zip(before, after)]
+    elapsed = sum(deltas) or 1
+    names = ("user", "nice", "system", "idle", "iowait", "irq", "softirq", "steal")
+    cpu = {name: round(delta / elapsed * 100, 1) for name, delta in zip(names, deltas)}
+    load = _proc("loadavg").split()
+    running, _, tasks = load[3].partition("/")
+    memory = _meminfo()
+    mb = lambda name: round(memory.get(name, 0) / 1e6, 1)  # noqa: E731
+    total, available = memory.get("MemTotal", 0), memory.get("MemAvailable", 0)
+    try:
+        allocated, _, maximum = (int(value) for value in _proc("sys", "fs", "file-nr").split())
+        files = {"open": allocated, "max": maximum}
+    except (OSError, ValueError):
+        files = None
+    oom_kills = None
+    try:
+        for line in _proc("vmstat").splitlines():
+            if line.startswith("oom_kill "):
+                oom_kills = int(line.split()[1])
+    except OSError:
+        pass
+    uptime = float(_proc("uptime").split()[0])
+    pressure = {name: _pressure(name) for name in ("cpu", "memory", "io")}
+    return {
+        "cpu_count": os.cpu_count(),
+        "load": {"1m": float(load[0]), "5m": float(load[1]), "15m": float(load[2]),
+                 "runnable": int(running), "tasks": int(tasks)},
+        "cpu_percent": cpu,
+        "memory_mb": {"total": mb("MemTotal"), "available": mb("MemAvailable"), "free": mb("MemFree"),
+                      "cached": mb("Cached"), "dirty": mb("Dirty"), "shared": mb("Shmem"),
+                      "committed": mb("Committed_AS"), "swap_total": mb("SwapTotal"), "swap_free": mb("SwapFree")},
+        "memory_used_percent": round((total - available) / total * 100, 1) if total else None,
+        "pressure": pressure if any(pressure.values()) else None,
+        "open_files": files,
+        "oom_kills_since_boot": oom_kills,
+        "booted": _iso(time.time() - uptime),
+        "note": "cpu_percent splits all cores' time over the sample; steal is time the hypervisor gave to other "
+                "guests. pressure avg10/60/300 is the share of time tasks stalled waiting for the resource. "
+                "Read kernel OOM messages with the journal.",
+    }

@@ -7,7 +7,7 @@ because an oversized result would otherwise reach the model only as an error.
 """
 
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field, JsonValue
 
@@ -66,6 +66,17 @@ class DiskUsageArguments(Arguments):
     top: int = Field(25, ge=1, le=100)
 
 
+class ProcessesArguments(Arguments):
+    sort: Literal["cpu", "memory"] = "cpu"
+    match: str = Field("", max_length=100, pattern=r"^[A-Za-z0-9@._:/+ -]*$",
+                       description="Case-insensitive text the command line, process name or user must contain.")
+    limit: int = Field(25, ge=1, le=200)
+
+
+class NoArguments(Arguments):
+    pass
+
+
 class PackagesArguments(Arguments):
     pattern: Text = Field(min_length=1, description="Glob such as openssh* or *python3*.")
 
@@ -115,6 +126,16 @@ READERS = {
         "ubuntu_package_owner",
         "Report which installed package provides a path on the Ubuntu VM. A path no package owns was installed "
         "by hand.", PathArguments),
+    "processes": ToolSpec(
+        "ubuntu_processes",
+        "List processes on the Ubuntu VM now, by CPU measured over a one-second sample or by resident memory: pid, "
+        "parent, user, state, CPU, memory, threads, start time and command line with secrets redacted. Counts "
+        "processes in every state, including zombies and uninterruptible waits. A snapshot; history needs metrics.",
+        ProcessesArguments),
+    "resources": ToolSpec(
+        "ubuntu_resources",
+        "Report the Ubuntu VM's load, CPU time split over a one-second sample (including iowait and hypervisor "
+        "steal), memory and swap, pressure stall averages, open files and OOM kills since boot.", NoArguments),
 }
 
 
@@ -136,5 +157,7 @@ class UbuntuReader:
             return {"error": str(error), "code": "mcp_read"}
         # The server redacts secret patterns. Also redact per value here, including the agent's own token.
         result = clean(result, (self.client.token,))
-        oldest_first = bool(values.get("oldest_first")) or (self.reader == "read_file" and not values.get("tail"))
-        return fit(result, self.budget, keep_end=not oldest_first)
+        # Logs keep their newest end unless read oldest first. Ranked lists such as processes keep their top.
+        newest = (self.reader == "journal" and not values.get("oldest_first")) or (
+            self.reader == "read_file" and values.get("tail"))
+        return fit(result, self.budget, keep_end=bool(newest))

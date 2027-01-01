@@ -24,6 +24,8 @@ tools take arguments, and `readers.py` validates each one. They only read.
 | `file_info`, `list_dir` | Metadata only: existence, type, size, owner, mode, timestamps and symlink targets |
 | `disk_usage` | The largest directories on one filesystem, measured as root through `clanker-du` |
 | `packages`, `package_owner` | Installed packages with install times, and which package provides a path |
+| `processes` | Processes now, by CPU over a one-second sample or by memory, with state counts and redacted command lines |
+| `resources` | Load, CPU split including iowait and steal, memory, swap, pressure stall averages, open files and OOM kills |
 
 Guardrails, enforced in code:
 
@@ -32,7 +34,8 @@ Guardrails, enforced in code:
 - `/etc/shadow`, SSH host keys, `/etc/ssl/private`, `.key` files, files holding a
   private key and the server's own token and settings are never read.
 - Values after words such as password, token, secret and API key, bearer
-  credentials and private keys are redacted.
+  credentials and private keys are redacted, in command lines too, including
+  flags whose value follows a space.
 - Unit names, times, priorities and patterns must match strict forms, and
   commands run as argument lists without a shell.
 - Output is bounded: at most 1,000 lines of at most 2,000 characters, and

@@ -322,6 +322,24 @@ def package_owner(path: str) -> dict:
     return reader(readers.package_owner, path)
 
 
+@mcp.tool()
+def processes(sort: str = "cpu", match: str = "", limit: int = 25) -> dict:
+    """List processes now, by current CPU over a one-second sample or by resident memory.
+
+    Each process has its pid, parent, user, state, CPU, memory, threads, start
+    time and command line with secret values redacted. Counts every state,
+    including zombies and uninterruptible waits. match filters on the command,
+    name or user.
+    """
+    return reader(readers.processes, sort, match, limit)
+
+
+@mcp.tool()
+def resources() -> dict:
+    """Report load, CPU time split including iowait and steal, memory, swap, pressure stall averages, open files and OOM kills since boot."""
+    return reader(readers.resources)
+
+
 def build_app(token, host, port):
     if len(token) < 32:
         raise RuntimeError("The MCP token must be at least 32 characters")

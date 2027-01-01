@@ -197,7 +197,7 @@ def test_readers_are_advertised():
 
     names = {tool.name for tool in asyncio.run(server.mcp.list_tools())}
     assert {"journal", "journal_span", "list_units", "unit_details", "read_file", "file_info", "list_dir",
-            "disk_usage", "packages", "package_owner"} <= names
+            "disk_usage", "packages", "package_owner", "processes", "resources"} <= names
 
 
 # The privileged du wrapper and the reader's use of it.
@@ -308,3 +308,104 @@ def test_unexpected_os_errors_reach_the_model_by_name(monkeypatch):
     monkeypatch.setattr(readers, "list_dir", broken)
     with pytest.raises(ToolError, match="list_dir failed: PermissionError Permission denied"):
         server.list_dir("/x")
+
+
+def stat_line(pid, comm, state, ppid, ticks, start, rss, threads=1):
+    # Fields after the command: state ppid pgrp session tty tpgid flags minflt cminflt majflt cmajflt
+    # utime stime cutime cstime priority nice num_threads itrealvalue starttime vsize rss
+    return (f"{pid} ({comm}) {state} {ppid} 0 0 0 0 0 0 0 0 0 {ticks} 0 0 0 20 0 {threads} 0 {start} 0 {rss}"
+            " 0 0 0 0\n")
+
+
+@pytest.fixture
+def proc(tmp_path, monkeypatch):
+    """A fake /proc with a busy worker, a big idle cache, a zombie and a kernel thread."""
+    base = tmp_path / "proc"
+    base.mkdir()
+    write(base / "stat", "cpu  100 0 50 800 40 0 0 10\nbtime 1767225600\n")
+    write(base / "meminfo", "MemTotal: 1000000 kB\nMemAvailable: 250000 kB\nMemFree: 50000 kB\n"
+                            "SwapTotal: 0 kB\nSwapFree: 0 kB\n")
+    processes = {
+        "101": ("worker", "R", 1, 500, 1000, 2500, "/usr/bin/python3\0worker.py\0--db-password\0hunter2\0"),
+        "202": ("cache", "S", 1, 20, 2000, 100000, "/opt/cache/bin/cache\0--api-key=abc123\0"),
+        "303": ("defunct", "Z", 101, 0, 3000, 0, ""),
+        "2": ("kthreadd", "S", 0, 0, 0, 0, ""),
+    }
+    for pid, (comm, state, ppid, ticks, start, rss, cmdline) in processes.items():
+        (base / pid).mkdir()
+        write(base / pid / "stat", stat_line(pid, comm, state, ppid, ticks, start, rss))
+        write(base / pid / "status", f"Name:\t{comm}\nUid:\t{os.getuid()}\t0\t0\t0\n")
+        (base / pid / "cmdline").write_bytes(cmdline.encode())
+
+    def sleep(seconds):
+        # The worker uses 80 ticks during the sample; the cache uses none.
+        write(base / "101" / "stat", stat_line("101", "worker", "R", 1, 580, 1000, 2500, threads=4))
+        write(base / "stat", "cpu  160 0 60 820 40 0 0 20\nbtime 1767225600\n")
+
+    monkeypatch.setattr(readers, "PROC", str(base))
+    monkeypatch.setattr(readers, "TICKS", 100)
+    monkeypatch.setattr(readers, "PAGE", 4096)
+    monkeypatch.setattr(readers.time, "sleep", sleep)
+    return base
+
+
+def test_processes_sorts_by_current_cpu_not_lifetime(proc):
+    result = readers.processes()
+    first = result["processes"][0]
+    assert first["pid"] == 101 and first["cpu_percent"] == 80.0 and first["threads"] == 4
+    assert first["state"] == "running" and first["ppid"] == 1
+    assert first["started"] == "2026-01-01T00:00:10+00:00"
+    assert result["total_processes"] == 4 and result["states"]["zombie"] == 1
+
+
+def test_processes_sorts_by_memory_and_filters(proc):
+    result = readers.processes(sort="memory", limit=1)
+    assert [p["pid"] for p in result["processes"]] == [202]
+    assert result["processes"][0]["memory_mb"] == 409.6 and result["processes"][0]["memory_percent"] == 40.0
+    assert [p["pid"] for p in readers.processes(match="CACHE")["processes"]] == [202]
+    assert readers.processes(match="nothing-like-this")["processes"] == []
+
+
+def test_processes_redact_secrets_in_command_lines(proc):
+    commands = {p["pid"]: p["command"] for p in readers.processes()["processes"]}
+    assert "hunter2" not in commands[101] and "--db-password <redacted>" in commands[101]
+    assert "abc123" not in commands[202]
+    assert commands[2] == "[kthreadd]"
+
+
+def test_processes_started_during_the_sample_count_all_their_time(proc, monkeypatch):
+    # pid 101 was reused: a new start time means the earlier ticks belonged to another process.
+    write(proc / "101" / "stat", stat_line("101", "old", "S", 1, 9000, 500, 2500))
+    monkeypatch.setattr(readers.time, "sleep", lambda seconds: write(
+        proc / "101" / "stat", stat_line("101", "worker", "R", 1, 30, 1000, 2500)))
+    assert readers.processes()["processes"][0]["cpu_percent"] == 30.0
+
+
+@pytest.mark.parametrize("arguments", [{"sort": "age"}, {"match": "$(reboot)"}, {"limit": 0}, {"limit": 201}])
+def test_processes_reject_unsafe_inputs(proc, arguments):
+    with pytest.raises(readers.ReadError):
+        readers.processes(**arguments)
+
+
+def test_resources_reports_load_cpu_split_memory_and_pressure(proc):
+    write(proc / "loadavg", "3.50 2.00 1.00 5/300 4242\n")
+    write(proc / "uptime", "3600.00 100.00\n")
+    write(proc / "vmstat", "nr_free_pages 1\noom_kill 2\n")
+    (proc / "sys" / "fs").mkdir(parents=True)
+    write(proc / "sys" / "fs" / "file-nr", "2048\t0\t100000\n")
+    (proc / "pressure").mkdir()
+    write(proc / "pressure" / "memory", "some avg10=12.50 avg60=3.00 avg300=1.00 total=1\n"
+                                         "full avg10=5.00 avg60=1.00 avg300=0.50 total=1\n")
+    result = readers.resources()
+    assert result["load"] == {"1m": 3.5, "5m": 2.0, "15m": 1.0, "runnable": 5, "tasks": 300}
+    assert result["cpu_percent"]["user"] == 60.0 and result["cpu_percent"]["steal"] == 10.0
+    assert result["memory_mb"]["total"] == 1024.0 and result["memory_used_percent"] == 75.0
+    assert result["pressure"]["memory"]["full"]["avg10"] == 5.0 and result["pressure"]["cpu"] is None
+    assert result["open_files"] == {"open": 2048, "max": 100000} and result["oom_kills_since_boot"] == 2
+
+
+def test_resources_without_pressure_support(proc):
+    write(proc / "loadavg", "0.10 0.10 0.10 1/100 1\n")
+    write(proc / "uptime", "10.0 5.0\n")
+    result = readers.resources()
+    assert result["pressure"] is None and result["open_files"] is None and result["oom_kills_since_boot"] is None

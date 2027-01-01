@@ -115,3 +115,20 @@ def test_reader_payload_reports_refusals_and_rejects_other_shapes():
     for text in ("not json", "[1, 2]"):
         with pytest.raises(RuntimeError):
             reader_payload(text_result(text))
+
+
+def test_ranked_lists_keep_their_top_when_trimmed():
+    rows = [{"pid": n, "command": "x" * 200} for n in range(200)]
+    tool, _ = reader("processes", {"processes": rows, "total_processes": 200}, budget=4000)
+    result = asyncio.run(tool.execute(READERS["processes"].input_model()))
+    assert result["processes"][0]["pid"] == 0 and result["omitted"] > 0
+    tool, _ = reader("disk_usage", {"largest": [{"path": f"/d{n}", "gb": 200 - n} for n in range(500)]}, budget=2000)
+    assert asyncio.run(tool.execute(READERS["disk_usage"].input_model()))["largest"][0]["gb"] == 200
+
+
+def test_processes_arguments_are_bounded():
+    model = READERS["processes"].input_model
+    assert model(sort="memory", match="python3 worker").limit == 25
+    for bad in ({"sort": "age"}, {"match": "$(reboot)"}, {"limit": 500}):
+        with pytest.raises(ValidationError):
+            model(**bad)
