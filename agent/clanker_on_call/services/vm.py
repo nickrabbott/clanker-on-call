@@ -99,6 +99,24 @@ READERS = frozenset({"journal", "journal_span", "list_units", "unit_details", "r
                      "list_dir", "disk_usage", "packages", "package_owner"})
 
 
+def reader_payload(result) -> dict:
+    """A reader's dict, sent as structured content or as one JSON text part depending on the SDK version."""
+    if not isinstance(result, types.CallToolResult):
+        raise RuntimeError("Unexpected MCP response")
+    texts = [part.text for part in result.content if isinstance(part, types.TextContent)]
+    if result.is_error:
+        raise McpToolError(" ".join(texts) or "Reader refused the request")
+    payload = result.structured_content
+    if payload is None and len(texts) == 1:
+        try:
+            payload = json.loads(texts[0])
+        except ValueError:
+            raise RuntimeError("Unexpected MCP response") from None
+    if not isinstance(payload, dict):
+        raise RuntimeError("Unexpected MCP response")
+    return payload
+
+
 class UbuntuMcpClient:
     def __init__(self, url: str, token: str):
         self.url = url
@@ -131,14 +149,7 @@ class UbuntuMcpClient:
                     async with ClientSession(*streams) as session:
                         await session.initialize()
                         result = await session.call_tool(name, arguments)
-        if not isinstance(result, types.CallToolResult):
-            raise RuntimeError("Unexpected MCP response")
-        if result.is_error:
-            texts = [part.text for part in result.content if isinstance(part, types.TextContent)]
-            raise McpToolError(" ".join(texts) or "Reader refused the request")
-        if not isinstance(result.structured_content, dict):
-            raise RuntimeError("Unexpected MCP response")
-        return result.structured_content
+        return reader_payload(result)
 
     def check_connection(self) -> None:
         """Complete an authenticated MCP handshake without invoking an export tool."""

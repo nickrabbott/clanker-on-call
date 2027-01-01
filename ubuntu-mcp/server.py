@@ -259,7 +259,7 @@ def list_units(state: str = "", pattern: str = "") -> dict:
     """List loaded systemd units with load, active and sub states.
 
     state filters, for example failed, active or inactive. pattern is a glob
-    such as nessus* or *.timer.
+    such as docker* or *.timer.
     """
     return reader(readers.units, state, pattern)
 

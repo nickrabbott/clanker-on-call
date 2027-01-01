@@ -37,7 +37,7 @@ class UnitArguments(Arguments):
 
 class UnitListArguments(Arguments):
     state: Text = Field("", description="Such as failed, active or inactive.")
-    pattern: Text = Field("", description="Glob such as nessus* or *.timer.")
+    pattern: Text = Field("", description="Glob such as docker* or *.timer.")
 
 
 class UnitNameArguments(Arguments):
@@ -68,7 +68,7 @@ class DiskUsageArguments(Arguments):
 
 
 class PackagesArguments(Arguments):
-    pattern: Text = Field(min_length=1, description="Glob such as nessus* or *exporter*.")
+    pattern: Text = Field(min_length=1, description="Glob such as openssh* or *python3*.")
 
 
 # Reader name on the server, agent tool spec, and how each argument maps to the server's parameter.

@@ -2,10 +2,11 @@ import asyncio
 import json
 
 import pytest
+from mcp import types
 from pydantic import ValidationError
 
 from clanker_on_call.policies.permissions import GuideReads
-from clanker_on_call.services.vm import McpReadError, McpToolError, UbuntuMcpClient
+from clanker_on_call.services.vm import McpReadError, McpToolError, UbuntuMcpClient, reader_payload
 from clanker_on_call.tools.ubuntu import READERS, JournalArguments, ReadFileArguments, UbuntuReader, fit
 
 TOKEN = "t" * 40
@@ -95,3 +96,21 @@ def test_readers_fit_the_observation_limit():
     tool, _ = reader("journal", {"entries": ["x" * 100] * 1000, "count": 1000}, budget=8000)
     result = asyncio.run(tool.execute(JournalArguments()))
     assert len(json.dumps(result).encode()) <= 8000 and result["omitted"] > 900
+
+
+def text_result(text, error=False):
+    return types.CallToolResult(content=[types.TextContent(type="text", text=text)], isError=error)
+
+
+def test_reader_payload_accepts_json_text_and_structured_content():
+    assert reader_payload(text_result('{"exists": true}')) == {"exists": True}
+    structured = types.CallToolResult(content=[], structuredContent={"exists": False})
+    assert reader_payload(structured) == {"exists": False}
+
+
+def test_reader_payload_reports_refusals_and_rejects_other_shapes():
+    with pytest.raises(McpToolError, match="outside readable roots"):
+        reader_payload(text_result("/x: outside readable roots", error=True))
+    for text in ("not json", "[1, 2]"):
+        with pytest.raises(RuntimeError):
+            reader_payload(text_result(text))

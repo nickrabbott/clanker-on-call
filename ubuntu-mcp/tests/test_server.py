@@ -1,4 +1,5 @@
 import asyncio
+import json
 import socket
 import threading
 import time
@@ -114,6 +115,10 @@ def test_over_http(system):
                         await session.initialize()
                         tools = await session.list_tools()
                         result = await session.call_tool("tvguide_rerun_export", {})
+                        # The agent parses a reader's reply as one JSON object in text or structured content.
+                        info = await session.call_tool("file_info", {"path": "/"})
+                        payload = info.structured_content or json.loads(info.content[0].text)
+                        assert not info.is_error and payload["exists"] is True and payload["type"] == "directory"
                         return {t.name for t in tools.tools}, result.content[0].text
 
         names, text = asyncio.run(call())
