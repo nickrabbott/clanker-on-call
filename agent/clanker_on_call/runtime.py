@@ -268,14 +268,15 @@ class Runtime:
                 pending_delivery.clear()
                 await deliver_pending(self.history, provider, names, origin)
                 await deliver_remediations(self.history, provider, names, origin)
-                if announce and latest.keys() == policies.keys() and all(
-                    result.status == Status.OK for result in latest.values()
-                ):
+                # Announce after the first complete round, whatever it found. Unrelated service
+                # health shouldn't delay confirming a release. The notice lists what's failing.
+                if announce and latest.keys() == policies.keys():
                     announce = False
                     await announce_deployment(
                         self.history, provider, origin,
                         "Beta" if self.webhook_setting == "BETA_SLACK_WEBHOOK_URL" else "Production",
                         release_version(), auto=self.auto, refresh=self.allow_refresh, redeploy=self.allow_redeploy, vm_start=bool(self.vm_starts),
+                        statuses={name: latest[name].status.value for name in policies},
                     )
 
         def coordinate(result, state):

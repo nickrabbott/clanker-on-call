@@ -827,12 +827,12 @@ application readiness remain independent checks. Beta mode honors grants.
 
 ### Deployment and remediation notices
 
-With Slack alerts enabled, the Docker image announces its version after
-every configured check has reported and all latest results are healthy.
-The message includes the configured automation grants, release link and
-optional dashboard link. Set `slack.notify_deploy = false` to opt out.
-A failing or unknown check delays the announcement. The readiness check
-covers monitoring only. Model access requires separate verification.
+With Slack alerts enabled, the agent announces its version after every
+configured check has reported once, whatever the results. The message counts
+healthy checks, names any failing or unknown ones, and includes the automation
+grants, release link and optional dashboard link. Set
+`slack.notify_deploy = false` to opt out. Monitoring results cover services
+only. Model access requires separate verification.
 
 Deployment messages are off unless `slack.notify_deploy = true`. Production
 settings should enable it. To try it in beta, enable it in

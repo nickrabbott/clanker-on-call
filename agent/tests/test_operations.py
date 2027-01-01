@@ -45,7 +45,7 @@ def test_deployment_transitions_and_independent_channels(tmp_path):
     assert "Previous version · v2" in rollback.body
 
 
-def test_beta_deployment_waits_for_healthy_checks(tmp_path, monkeypatch):
+def test_beta_deployment_announces_after_first_complete_round(tmp_path, monkeypatch):
     class Check:
         name = "jellyfin"
         count = 0
@@ -71,10 +71,12 @@ def test_beta_deployment_waits_for_healthy_checks(tmp_path, monkeypatch):
                 await asyncio.wait_for(sent.wait(), timeout=2)
                 task.cancel()
             webhook.assert_called_once_with("beta")
-        assert runtime.checks[0].count >= 2
+        # The first round failed and the notice still went out, naming the failing check.
+        assert runtime.checks[0].count == 1
         provider.send.assert_awaited_once()
         message = provider.send.await_args.args[0]
         assert "Beta" in message.body and "private" not in message.body
+        assert "0 of 1 checks healthy" in message.body and "Failing · jellyfin" in message.body
 
     monkeypatch.setenv("CLANKER_NOTIFY_DEPLOY", "true")
     monkeypatch.setenv("CLANKER_SLACK_ALERTS", "true")
@@ -119,3 +121,14 @@ def test_verification_notifications(tmp_path, name, action):
     notice = provider.send.await_args.args[0]
     assert "Recovery verified after 660s" in notice.body and "private" not in notice.body
     assert notice.url == f"{ORIGIN}/incidents/{identifier}"
+
+
+@pytest.mark.parametrize("statuses, lines", [
+    ({"a": "ok", "b": "ok"}, ["All 2 checks healthy."]),
+    ({"a": "ok", "ubuntu-host": "failing", "npm-proxy": "unknown"},
+     ["1 of 3 checks healthy", "Failing · ubuntu-host", "Unknown · npm-proxy"]),
+    (None, ["All configured checks healthy."]),
+])
+def test_round_summary(statuses, lines):
+    from clanker_on_call.notifications.operations import round_summary
+    assert round_summary(statuses) == lines

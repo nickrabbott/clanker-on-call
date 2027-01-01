@@ -13,7 +13,23 @@ def release_version():
     return "v" + tomllib.loads(project.read_text())["project"]["version"]
 
 
-async def announce_deployment(history, provider, origin, environment, version, *, auto, refresh, redeploy, vm_start=False):
+def round_summary(statuses: dict[str, str] | None) -> list[str]:
+    """Summarize the first complete round. Check names only, never details."""
+    if statuses is None:
+        return ["All configured checks healthy."]
+    healthy = sum(status == "ok" for status in statuses.values())
+    if healthy == len(statuses):
+        return [f"All {len(statuses)} checks healthy."]
+    lines = [f"{healthy} of {len(statuses)} checks healthy"]
+    for label, status in (("Failing", "failing"), ("Unknown", "unknown")):
+        names = sorted(name for name, found in statuses.items() if found == status)
+        if names:
+            lines.append(f"{label} · {', '.join(names)}")
+    return lines
+
+
+async def announce_deployment(history, provider, origin, environment, version, *, auto, refresh, redeploy,
+                              vm_start=False, statuses=None):
     """Reserve one attempt per version transition, including a downgrade."""
     with history.connect() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -22,7 +38,7 @@ async def announce_deployment(history, provider, origin, environment, version, *
             return
         db.execute("INSERT OR REPLACE INTO deployments(environment,version) VALUES(?,?)", (environment, version))
 
-    lines = [f"{environment} · {version}", "All configured checks healthy."]
+    lines = [f"{environment} · {version}", *round_summary(statuses)]
     if row:
         lines.append(f"Previous version · {row['version']}")
     for label, enabled in (("Automatic investigations", auto), ("Guide refresh", auto and refresh),

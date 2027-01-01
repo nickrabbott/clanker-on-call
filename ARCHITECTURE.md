@@ -333,8 +333,10 @@ and untrusted. The model has no upgrade capability.
 ### Operational notifications
 
 The monitor delivery worker sends deployment and remediation messages
-through the selected notification provider. A healthy startup snapshot
-allows a single SQLite reservation per environment and version transition.
+through the selected notification provider. The first complete round of
+checks after startup allows a single SQLite reservation per environment and
+version transition. The notice counts healthy checks and names failing and
+unknown ones, so unrelated service health never delays confirming a release.
 The image reads the release version from its bundled project metadata.
 
 Verification transitions queue a remediation notice in the sample
