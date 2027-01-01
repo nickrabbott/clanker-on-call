@@ -7,7 +7,8 @@ from pydantic import ValidationError
 
 from clanker_on_call.policies.permissions import GuideReads
 from clanker_on_call.services.vm import McpReadError, McpToolError, UbuntuMcpClient, reader_payload
-from clanker_on_call.tools.ubuntu import READERS, JournalArguments, ReadFileArguments, UbuntuReader, fit
+from clanker_on_call.tools.sanitize import fit
+from clanker_on_call.tools.ubuntu import READERS, JournalArguments, ReadFileArguments, UbuntuReader
 
 TOKEN = "t" * 40
 

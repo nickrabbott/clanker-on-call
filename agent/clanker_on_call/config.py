@@ -19,7 +19,7 @@ from clanker_on_call.services.jellyfin import JellyfinClient, JellyfinExternal
 from clanker_on_call.services.nginx import NpmClient
 from clanker_on_call.services.calibre import CalibreWebClient
 from clanker_on_call.services.cloudflared import CloudflareTunnelClient
-from clanker_on_call.services.observability import GrafanaClient, LokiClient
+from clanker_on_call.services.observability import GrafanaClient, LokiClient, LokiReader
 from clanker_on_call.services.pihole import PiholeApi, PiholeDns
 from clanker_on_call.services.truenas import TrueNasClient
 from clanker_on_call.tools import truenas
@@ -36,7 +36,7 @@ from clanker_on_call.tools.jellyfin import (
 )
 from clanker_on_call.tools.nginx import NpmAdminHealthTool, NpmProxyHealthTool
 from clanker_on_call.tools.homelab import CalibreWebHealthTool, CloudflaredReadyTool
-from clanker_on_call.tools.observability import GrafanaHealthTool, LokiReadyTool
+from clanker_on_call.tools.observability import GrafanaHealthTool, LokiLabelsTool, LokiQueryTool, LokiReadyTool
 from clanker_on_call.tools.pihole import PiholeDnsTool, PiholeStatsTool
 from clanker_on_call.tools.registry import Registry, Tool, ToolSpec
 from clanker_on_call.tools.ubuntu import READERS as UBUNTU_READERS, UbuntuReader
@@ -357,6 +357,9 @@ def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
     if loki_origin := lan_origin("LOKI_URL"):
         loki = LokiClient(loki_origin)
         factories[LokiReadyTool.spec] = lambda: LokiReadyTool(loki)
+        logs = LokiReader(loki_origin)
+        factories[LokiLabelsTool.spec] = lambda: LokiLabelsTool(logs, budget)
+        factories[LokiQueryTool.spec] = lambda: LokiQueryTool(logs, budget)
     if pihole := load_pihole():
         pihole_dns, pihole_api = pihole
         factories[PiholeDnsTool.spec] = lambda: PiholeDnsTool(pihole_dns)

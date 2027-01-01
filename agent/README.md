@@ -122,6 +122,14 @@ timeouts and unrecognized responses yield UNKNOWN. HTTPS origins are verified
 against the system trust store. These checks do not test dashboards, data
 sources, alerting or whether log shippers are sending data.
 
+With `services.loki.url` set, investigations can also read Loki's logs.
+`loki_labels` lists the labels and values of the streams Loki received, so the
+model learns which hosts and files ship logs. `loki_query` runs any LogQL log
+or metric query over at most 30 days and returns lines in chronological order
+with their stream labels. Both use Loki's read API only. Results are bounded,
+shortened to the newest lines when large, and secret-looking values are
+redacted. Whatever Promtail ships becomes visible without code changes.
+
 ```bash
 ./dev tools list
 ./dev doctor

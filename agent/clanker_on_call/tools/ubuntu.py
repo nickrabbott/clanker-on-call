@@ -6,7 +6,6 @@ they leave the agent. Results are fitted to the observation size limit here,
 because an oversized result would otherwise reach the model only as an error.
 """
 
-import json
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -14,7 +13,7 @@ from pydantic import Field, JsonValue
 
 from clanker_on_call.services.vm import McpReadError, UbuntuMcpClient
 from clanker_on_call.tools.registry import Arguments, ToolSpec
-from clanker_on_call.tools.sanitize import clean
+from clanker_on_call.tools.sanitize import clean, fit
 
 Text = Annotated[str, Field(max_length=200)]
 Path = Annotated[str, Field(min_length=1, max_length=4096, pattern=r"^/")]
@@ -116,35 +115,6 @@ READERS = {
         "Report which installed package provides a path on the Ubuntu VM. A path no package owns was installed "
         "by hand.", PathArguments),
 }
-
-
-def fit(result: dict, budget: int, keep_end: bool) -> dict:
-    """Drop list items until the result fits, keeping the newest end of logs. Records how many were left out."""
-    def size(value):
-        return len(json.dumps(value, ensure_ascii=False).encode())
-
-    if size(result) <= budget:
-        return result
-    key = next((k for k in ("entries", "lines", "units", "packages", "largest") if isinstance(result.get(k), list)),
-               None)
-    if key is None:
-        return {"error": "Result too large; narrow the request"}
-    items = list(result[key])
-
-    def shortened(count):
-        kept = (items[-count:] if count else []) if keep_end else items[:count]
-        return {**result, key: kept, "omitted": len(items) - count,
-                "hint": "Output was shortened to fit. Narrow with since, grep, lines or offset."}
-
-    # Binary search for the most items that fit, measuring the exact result returned.
-    low, high = 0, len(items)
-    while low < high:
-        middle = (low + high + 1) // 2
-        if size(shortened(middle)) <= budget:
-            low = middle
-        else:
-            high = middle - 1
-    return shortened(low) if size(shortened(low)) <= budget else {"error": "Result too large; narrow the request"}
 
 
 @dataclass
