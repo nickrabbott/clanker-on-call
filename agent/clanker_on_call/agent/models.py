@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -10,11 +10,17 @@ from clanker_on_call.tools.registry import Observation, ToolCall, ToolSpec
 
 
 class Report(BaseModel):
+    """An evidence-backed incident narrative with remediation. See prompts/oncall.md."""
+
     model_config = ConfigDict(extra="forbid", strict=True)
-    summary: str = Field(min_length=1)
-    evidence_ids: list[str]
-    hypothesis: str | None = None
-    recommendation: str | None = None
+    conclusion: str = Field(min_length=1, max_length=600,
+                            description="One sentence: what happened and the probable cause.")
+    confidence: Literal["high", "medium", "low"] = Field(description="Strength of the evidence.")
+    narrative: str = Field(min_length=1, max_length=20000,
+                           description="Chronological, causal account of the incident with evidence, in Markdown.")
+    remediation: str = Field(min_length=1, max_length=8000,
+                             description="Recommendations derived from the findings, with commands, in Markdown.")
+    evidence_ids: list[str] = Field(description="Exact IDs of the observations the report relies on.")
 
 
 class StopReason(StrEnum):

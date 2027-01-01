@@ -58,7 +58,7 @@ def test_dashboard_manual_run(server, tmp_path, monkeypatch, delivery):
         provider.send.side_effect = DeliveryError("unavailable")
     model = ScriptedModel(
         Turn((ToolCall("a", "get_export_status", {}),), 2, 3),
-        Turn(Outcome(StopReason.COMPLETED, Report(summary="Timer inactive", evidence_ids=["a"])), 4, 5),
+        Turn(Outcome(StopReason.COMPLETED, Report(conclusion="Timer inactive", confidence="high", narrative="Timer inactive", remediation="Review the incident.", evidence_ids=["a"])), 4, 5),
     )
     origin = "http://127.0.0.1:8080"
     payload = {"request_id": str(uuid4()), "guidance": "Check the timer"}
@@ -81,7 +81,7 @@ def test_dashboard_manual_run(server, tmp_path, monkeypatch, delivery):
             runtime.history = History(tmp_path)
             assert (await client.get(report)).status_code == 200
             saved = (await client.get("/api" + report)).json()
-            assert saved["report"]["summary"] == "Timer inactive"
+            assert saved["report"]["conclusion"] == "Timer inactive"
             assert saved["incident_id"] == path.split("/")[-1]
             assert saved["incident_check"] == "export"
             assert runtime.history.snapshot()["runs"][0]["incident_check"] == "export"

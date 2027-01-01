@@ -1,0 +1,97 @@
+import asyncio
+import json
+
+import pytest
+from pydantic import ValidationError
+
+from clanker_on_call.policies.permissions import GuideReads
+from clanker_on_call.services.vm import McpReadError, McpToolError, UbuntuMcpClient
+from clanker_on_call.tools.ubuntu import READERS, JournalArguments, ReadFileArguments, UbuntuReader, fit
+
+TOKEN = "t" * 40
+
+
+def reader(name, answer, budget=30000):
+    client = UbuntuMcpClient("http://vm.invalid/mcp", TOKEN)
+    calls = []
+
+    async def call(self, tool, arguments, timeout):
+        calls.append((tool, arguments))
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    client._call = call.__get__(client)
+    return UbuntuReader(client, name, budget), calls
+
+
+def test_every_reader_is_permitted_and_named_for_the_vm():
+    assert {spec.name for spec in READERS.values()} <= GuideReads.names
+    assert all(spec.name.startswith("ubuntu_") for spec in READERS.values())
+
+
+def test_client_refuses_anything_but_readers():
+    client = UbuntuMcpClient("http://vm.invalid/mcp", TOKEN)
+    with pytest.raises(PermissionError):
+        asyncio.run(client.investigate("tvguide_rerun_export", {}))
+
+
+def test_reader_sends_validated_arguments():
+    tool, calls = reader("journal", {"entries": ["2021-03-01 nessus-exporter failed"], "count": 1})
+    result = asyncio.run(tool.execute(JournalArguments(unit="nessus-exporter.service", since="-3y")))
+    assert calls[0][0] == "journal" and calls[0][1]["unit"] == "nessus-exporter.service"
+    assert result["entries"] == ["2021-03-01 nessus-exporter failed"]
+
+
+def test_server_refusals_reach_the_model_without_the_token():
+    tool, _ = reader("read_file", McpToolError(f"/home/nick: home directories are not readable {TOKEN}"))
+    result = asyncio.run(tool.execute(ReadFileArguments(path="/home/nick")))
+    assert "home directories" in result["error"] and TOKEN not in result["error"]
+
+
+def test_transport_failures_are_reported_as_errors():
+    tool, _ = reader("list_units", McpReadError("MCP connection failed"))
+    assert asyncio.run(tool.execute(READERS["list_units"].input_model()))["code"] == "mcp_read"
+
+
+def test_results_are_redacted_per_value():
+    tool, _ = reader("read_file", {"path": "/etc/app.conf", "lines": ["password = hunter2", f"key {TOKEN}"]})
+    result = asyncio.run(tool.execute(ReadFileArguments(path="/etc/app.conf")))
+    assert "hunter2" not in json.dumps(result) and TOKEN not in json.dumps(result)
+    assert result["path"] == "/etc/app.conf"
+
+
+@pytest.mark.parametrize("arguments", [
+    dict(lines=5000), dict(unit="x" * 300), dict(extra="nope"), dict(lines="10"),
+])
+def test_malformed_journal_requests_never_leave_the_agent(arguments):
+    with pytest.raises(ValidationError):
+        JournalArguments.model_validate(arguments)
+
+
+def test_paths_must_be_absolute():
+    with pytest.raises(ValidationError):
+        ReadFileArguments.model_validate({"path": "etc/passwd"})
+
+
+def test_fit_keeps_the_newest_log_lines():
+    result = {"entries": [f"line {n:04}" for n in range(2000)], "count": 2000}
+    fitted = fit(result, 4000, keep_end=True)
+    assert len(json.dumps(fitted)) <= 4000
+    assert fitted["entries"][-1] == "line 1999" and fitted["omitted"] > 0 and "hint" in fitted
+
+
+def test_fit_keeps_the_first_lines_of_a_file_page():
+    result = {"lines": [f"line {n:04}" for n in range(2000)], "count": 2000}
+    fitted = fit(result, 4000, keep_end=False)
+    assert fitted["lines"][0] == "line 0000"
+
+
+def test_fit_leaves_small_results_alone():
+    assert fit({"entries": ["a"]}, 4000, keep_end=True) == {"entries": ["a"]}
+
+
+def test_readers_fit_the_observation_limit():
+    tool, _ = reader("journal", {"entries": ["x" * 100] * 1000, "count": 1000}, budget=8000)
+    result = asyncio.run(tool.execute(JournalArguments()))
+    assert len(json.dumps(result).encode()) <= 8000 and result["omitted"] > 900

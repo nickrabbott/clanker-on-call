@@ -127,7 +127,7 @@ def test_agent_decides_and_monitor_verifies(active, enabled, monkeypatch):
     monkeypatch.setenv("OPENAI_MODEL", "test")
     read = JellyfinRefreshStatusTool(tool.client)
     runtime.tools = {read.spec.name: read}
-    report = Report(summary="Verification pending", evidence_ids=["before"])
+    report = Report(conclusion="Verification pending", confidence="high", narrative="Verification pending", remediation="Review the incident.", evidence_ids=["before"])
     decisions = [(ToolCall("before", read.spec.name, {}),)]
     if enabled:
         decisions += [(ToolCall("refresh", NAME, {}),), (ToolCall("after", read.spec.name, {}),)]
@@ -247,7 +247,7 @@ def test_follow_up_after_restart_is_read_only_and_unique(active, tmp_path, monke
             record(Result(CHECK, Status(status), "15 h minimum" if status == "failing" else "private"))
 
     monkeypatch.setattr(Scheduler, "run", poll)
-    report = Report(summary="Escalate", evidence_ids=["read"])
+    report = Report(conclusion="Escalate", confidence="high", narrative="Escalate", remediation="Review the incident.", evidence_ids=["read"])
     model = AsyncMock(side_effect=[
         Turn((ToolCall("retry", NAME, {}),), 10, 10),
         Turn((ToolCall("read", JellyfinRefreshStatusTool.spec.name, {}),), 10, 10),

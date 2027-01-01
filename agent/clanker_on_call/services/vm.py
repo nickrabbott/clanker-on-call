@@ -13,6 +13,10 @@ class McpReadError(RuntimeError):
     """Safe diagnostics for the transport boundary."""
 
 
+class McpToolError(RuntimeError):
+    """The server refused a reader request. Its message names the input, never file contents."""
+
+
 def _transport_error(error: Exception) -> McpReadError:
     """The MCP transport can wrap HTTP failures in nested task groups."""
     if isinstance(error, ExceptionGroup):
@@ -90,6 +94,11 @@ def parse_host(data) -> dict:
     }
 
 
+# Broad read-only diagnostics that take validated arguments. See ubuntu-mcp/readers.py.
+READERS = frozenset({"journal", "journal_span", "list_units", "unit_details", "read_file", "file_info",
+                     "list_dir", "disk_usage", "packages", "package_owner"})
+
+
 class UbuntuMcpClient:
     def __init__(self, url: str, token: str):
         self.url = url
@@ -102,6 +111,34 @@ class UbuntuMcpClient:
             return await self._request(name)
         except Exception as error:
             raise _transport_error(error) from error
+
+    async def investigate(self, name: str, arguments: dict) -> dict:
+        """Call one broad reader. Returns its result, or {"error": ...} when the server refuses the request."""
+        if name not in READERS:
+            raise PermissionError("Not a diagnostic reader")
+        try:
+            return await self._call(name, arguments, timeout=28)
+        except McpToolError as error:
+            return {"error": str(error).replace(self.token, "<redacted>")[:500]}
+        except Exception as error:
+            raise _transport_error(error) from error
+
+    async def _call(self, name: str, arguments: dict, timeout: float) -> dict:
+        headers = {"Authorization": f"Bearer {self.token}"}
+        async with asyncio.timeout(timeout):
+            async with httpx2.AsyncClient(headers=headers, trust_env=False) as http:
+                async with streamable_http_client(self.url, http_client=http) as streams:
+                    async with ClientSession(*streams) as session:
+                        await session.initialize()
+                        result = await session.call_tool(name, arguments)
+        if not isinstance(result, types.CallToolResult):
+            raise RuntimeError("Unexpected MCP response")
+        if result.is_error:
+            texts = [part.text for part in result.content if isinstance(part, types.TextContent)]
+            raise McpToolError(" ".join(texts) or "Reader refused the request")
+        if not isinstance(result.structured_content, dict):
+            raise RuntimeError("Unexpected MCP response")
+        return result.structured_content
 
     def check_connection(self) -> None:
         """Complete an authenticated MCP handshake without invoking an export tool."""

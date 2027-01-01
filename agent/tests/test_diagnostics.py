@@ -110,6 +110,11 @@ def test_complete_preflight_with_optional_checks_disabled(tmp_path, monkeypatch,
                            "result":"success", "last_finished":"today", "exit_code":0})
 
     monkeypatch.setattr(UbuntuMcpClient, "read", read)
+
+    async def investigate(self, name, arguments):
+        return {"entries": [], "count": 0}
+
+    monkeypatch.setattr(UbuntuMcpClient, "investigate", investigate)
     monkeypatch.setattr(JellyfinClient, "probe_health", lambda self: {"healthy": True, "status_code": 200})
     monkeypatch.setattr(JellyfinClient, "guide_ends", lambda self, channels: {"12": end})
     async def playback(self):
@@ -124,8 +129,9 @@ def test_complete_preflight_with_optional_checks_disabled(tmp_path, monkeypatch,
     monkeypatch.setattr(JellyfinClient, "refresh_task", lambda self: {"State": "Idle"})
     assert cli(["doctor"]) == 0
     text = capsys.readouterr().out
-    assert text.count("OK  ") == 8
-    assert text.count("SKIP") == 2
+    # Four Ubuntu readers answer without arguments. Six need arguments, so doctor skips them.
+    assert text.count("OK  ") == 12
+    assert text.count("SKIP") == 8
     assert "FAIL" not in text
 
 

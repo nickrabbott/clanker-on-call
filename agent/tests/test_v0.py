@@ -59,7 +59,8 @@ def test_sdk_round_trip(jellyfin_tool, stale_guide):
         if len(requests) == 1:
             name, args = jellyfin_tool.spec.name, {}
         else:
-            name, args = "submit_report", {"summary": "Read health", "evidence_ids": ["tool-1"]}
+            name, args = "submit_report", {"conclusion": "Read health", "confidence": "high", "narrative": "Read health",
+                                           "remediation": "None needed.", "evidence_ids": ["tool-1"]}
         return httpx2.Response(200, json={
             "id": "msg", "type": "message", "role": "assistant", "model": "test",
             "content": [{"type": "tool_use", "id": f"tool-{len(requests)}", "name": name, "input": args}],
@@ -81,7 +82,8 @@ def test_sdk_round_trip(jellyfin_tool, stale_guide):
 
 def test_reject_invented_evidence(stale_guide):
     model = ScriptedModel(Turn(Outcome(StopReason.COMPLETED, Report(
-        summary="unverified", evidence_ids=["absent"])), 1, 2))
+        conclusion="unverified", confidence="low", narrative="unverified", remediation="none",
+        evidence_ids=["absent"])), 1, 2))
     result = asyncio.run(investigate(stale_guide, model=model, registry={}, policy=GuideReads(), limits=Limits()))
     assert result.reason == StopReason.INCONCLUSIVE
 

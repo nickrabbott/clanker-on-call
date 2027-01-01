@@ -37,6 +37,9 @@ class GuideReads:
         "get_pihole_dns", "get_pihole_stats", "get_truenas_vms", "get_truenas_pools", "get_truenas_health", "get_truenas_apps", "get_truenas_app_updates",
         "get_truenas_app_status", "get_truenas_app_update_details", "get_truenas_job_status",
         "get_xmltv_coverage", "get_export_status", "get_export_logs", "get_ubuntu_host",
+        # Broad read-only diagnostics on the Ubuntu VM. The server enforces paths and redaction.
+        "ubuntu_journal", "ubuntu_journal_span", "ubuntu_list_units", "ubuntu_unit_details", "ubuntu_read_file",
+        "ubuntu_file_info", "ubuntu_list_dir", "ubuntu_disk_usage", "ubuntu_packages", "ubuntu_package_owner",
     })
 
     def evaluate(self, incident: Incident, tool_spec: ToolSpec, arguments: Arguments) -> PolicyDecision:

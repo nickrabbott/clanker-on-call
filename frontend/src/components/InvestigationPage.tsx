@@ -75,16 +75,24 @@ export function InvestigationPage({ id }: { id: string }) {
       <div className="split">
         <section className="panel inset report">
           {report ? (
-            Object.entries({
-              Findings: report.summary,
-              Assessment: report.hypothesis,
-              'Recommended action': report.recommendation,
-            }).map(
+            Object.entries(
+              report.conclusion
+                ? {
+                    [`Conclusion · ${report.confidence ?? 'unknown'} confidence`]: report.conclusion,
+                    'What happened': report.narrative,
+                    'Recommended action': report.remediation,
+                  }
+                : {
+                    Findings: report.summary,
+                    Assessment: report.hypothesis,
+                    'Recommended action': report.recommendation,
+                  },
+            ).map(
               ([label, text]) =>
                 text && (
                   <div key={label}>
                     <h2>{label}</h2>
-                    <p>{text}</p>
+                    <p className="prose">{text}</p>
                   </div>
                 ),
             )

@@ -136,6 +136,9 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
     if name == "get_ubuntu_host":
         state = data.get("system_state") or "unknown"
         return state == "running", f"systemd {state}, {data.get('failed_units')} failed units"
+    if name.startswith("ubuntu_"):
+        # Broad readers: a successful read is the check. Content is evidence, not a verdict.
+        return "error" not in data, data.get("error") or "Reader answered"
     if name == "get_export_status":
         if not {"active_state", "result", "timer_active", "share_mounted", "exit_code", "last_finished"} <= data.keys():
             return False, "Incomplete MCP status"

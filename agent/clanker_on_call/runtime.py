@@ -188,7 +188,7 @@ class Runtime:
                 )
             report = outcome.report.model_dump() if outcome.report else None
             if report:
-                for field in ("summary", "hypothesis", "recommendation"):
+                for field in ("conclusion", "narrative", "remediation"):
                     if report[field]:
                         report[field] = redact(report[field], secrets)
             state = outcome.reason.value

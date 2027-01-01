@@ -279,7 +279,10 @@ points `CLANKER_CONFIG` at `/run/secrets/clanker.toml`, so the settings file and
 its secrets travel together.
 
 Keep one Python application and the existing Ubuntu MCP service. MCP is a
-transport behind a named service adapter. The server's current shared bearer
+transport behind a named service adapter. Investigations get broad read-only
+access to the VM through its readers: journal, units, logs, configuration,
+file metadata, disk usage and packages. The server decides what is readable
+and redacts secrets; the agent fits each result to the observation limit. The server's current shared bearer
 token also permits writes over plain HTTP. Validate network isolation and
 credential scope before unattended use. Running on TrueNAS shares its failure
 domain, so complete NAS loss needs independent monitoring.

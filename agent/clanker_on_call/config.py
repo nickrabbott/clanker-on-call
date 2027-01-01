@@ -39,6 +39,7 @@ from clanker_on_call.tools.homelab import CalibreWebHealthTool, CloudflaredReady
 from clanker_on_call.tools.observability import GrafanaHealthTool, LokiReadyTool
 from clanker_on_call.tools.pihole import PiholeDnsTool, PiholeStatsTool
 from clanker_on_call.tools.registry import Registry, Tool, ToolSpec
+from clanker_on_call.tools.ubuntu import READERS as UBUNTU_READERS, UbuntuReader
 from clanker_on_call.tools.xmltv import ExportLogsTool, UbuntuHostTool, XmltvCoverageTool, XmltvStatus
 
 
@@ -329,6 +330,10 @@ def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
     }
     if host_metrics():
         factories[UbuntuHostTool.spec] = lambda: UbuntuHostTool(vm())
+    # Leave room in the observation limit for the call envelope.
+    budget = Limits.from_settings().max_result_bytes - 1024
+    for reader, spec in UBUNTU_READERS.items():
+        factories[spec] = lambda reader=reader: UbuntuReader(vm(), reader, budget)
     if origin := https_origin("JELLYFIN_EXTERNAL_URL"):
         factories[JellyfinExternalHealthTool.spec] = lambda: JellyfinExternalHealthTool(JellyfinExternal(origin))
     if get_setting("TRUENAS_URL", ""):
@@ -437,12 +442,14 @@ class Limits(BaseModel):
     """Per-investigation ceilings. The loop and dispatcher enforce them."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
-    max_turns: PositiveInt = 8
-    max_calls: PositiveInt = 16
-    deadline_seconds: PositiveInt = 120
-    tool_timeout_seconds: PositiveInt = 15
-    max_result_bytes: PositiveInt = 16384
-    max_output_tokens: PositiveInt = 2048
+    # Room to audit: follow configuration, read long histories and write a narrative.
+    # Tune down in [limits] if provider quota runs short.
+    max_turns: PositiveInt = 20
+    max_calls: PositiveInt = 60
+    deadline_seconds: PositiveInt = 600
+    tool_timeout_seconds: PositiveInt = 30
+    max_result_bytes: PositiveInt = 32768
+    max_output_tokens: PositiveInt = 8192
 
     @classmethod
     def from_settings(cls) -> "Limits":

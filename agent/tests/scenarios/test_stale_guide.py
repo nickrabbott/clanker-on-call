@@ -14,7 +14,7 @@ def test_scripted_session(stale_guide: Incident):
     spec = ToolSpec("export_status", "Inspect the last export")
     call = ToolCall("read-1", spec.name, {})
     observation = Observation(call.id, {"share_mounted": False})
-    report = Report(summary="Share is unmounted", evidence_ids=[call.id])
+    report = Report(conclusion="Share is unmounted", confidence="high", narrative="Share is unmounted", remediation="Review the incident.", evidence_ids=[call.id])
     fake = ScriptedModel(
         Turn((call,), 100, 12),
         Turn(Outcome(StopReason.COMPLETED, report), 150, 25),

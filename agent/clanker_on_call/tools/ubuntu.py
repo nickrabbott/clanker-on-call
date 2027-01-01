@@ -1,0 +1,169 @@
+"""Broad read-only diagnostics on the Ubuntu VM, served by ubuntu-mcp/readers.py.
+
+The server validates every input again and decides what is readable. These
+models give the model an accurate schema and reject malformed requests before
+they leave the agent. Results are fitted to the observation size limit here,
+because an oversized result would otherwise reach the model only as an error.
+"""
+
+import json
+from dataclasses import dataclass
+from typing import Annotated
+
+from pydantic import Field, JsonValue
+
+from clanker_on_call.services.vm import McpReadError, UbuntuMcpClient
+from clanker_on_call.tools.registry import Arguments, ToolSpec
+from clanker_on_call.tools.sanitize import clean
+
+Text = Annotated[str, Field(max_length=200)]
+Path = Annotated[str, Field(min_length=1, max_length=4096, pattern=r"^/")]
+
+
+class JournalArguments(Arguments):
+    unit: Text = ""
+    since: Text = Field("", description="Start time, such as -7d, -12h, yesterday or 2024-01-31 08:00.")
+    until: Text = ""
+    priority: Text = Field("", description="A level such as err, or a range such as warning..err.")
+    grep: Text = Field("", description="Regular expression the message must match.")
+    lines: int = Field(200, ge=1, le=1000)
+    oldest_first: bool = Field(False, description="Read from the start of the retained history instead of the end.")
+    boot: Text = Field("", description="0 for the current boot, -1 for the previous one, or a boot ID.")
+
+
+class UnitArguments(Arguments):
+    unit: Text = ""
+
+
+class UnitListArguments(Arguments):
+    state: Text = Field("", description="Such as failed, active or inactive.")
+    pattern: Text = Field("", description="Glob such as nessus* or *.timer.")
+
+
+class UnitNameArguments(Arguments):
+    name: Text = Field(min_length=1)
+
+
+class ReadFileArguments(Arguments):
+    path: Path
+    lines: int = Field(200, ge=1, le=1000)
+    offset: int = Field(0, ge=0, description="Matching lines to skip, for paging.")
+    grep: Text = Field("", description="Regular expression a line must match.")
+    tail: bool = Field(False, description="Return the last matching lines.")
+
+
+class PathArguments(Arguments):
+    path: Path
+
+
+class ListDirArguments(Arguments):
+    path: Path
+    limit: int = Field(200, ge=1, le=1000)
+
+
+class DiskUsageArguments(Arguments):
+    path: Path = "/"
+    depth: int = Field(1, ge=0, le=3)
+    top: int = Field(25, ge=1, le=100)
+
+
+class PackagesArguments(Arguments):
+    pattern: Text = Field(min_length=1, description="Glob such as nessus* or *exporter*.")
+
+
+# Reader name on the server, agent tool spec, and how each argument maps to the server's parameter.
+READERS = {
+    "journal": ToolSpec(
+        "ubuntu_journal",
+        "Read the Ubuntu VM's systemd journal, for the whole VM or one unit. Filter by time, priority, boot or "
+        "regular expression. Use long ranges such as -3y to see how long something has been happening.",
+        JournalArguments),
+    "journal_span": ToolSpec(
+        "ubuntu_journal_span",
+        "Report the first and last retained journal entries on the Ubuntu VM, for the whole VM or one unit, "
+        "and how many boots are retained.", UnitArguments),
+    "list_units": ToolSpec(
+        "ubuntu_list_units", "List systemd units on the Ubuntu VM with load, active and sub states.",
+        UnitListArguments),
+    "unit_details": ToolSpec(
+        "ubuntu_unit_details",
+        "Show one systemd unit on the Ubuntu VM: state, result, restart count, timestamps, command, user, "
+        "dependencies, and its unit file path and age.", UnitNameArguments),
+    "read_file": ToolSpec(
+        "ubuntu_read_file",
+        "Read text lines from a file on the Ubuntu VM under /var/log, /etc, the systemd unit directories, /opt, "
+        "/srv or /usr/local. Rotated .gz logs are decompressed. Page with offset, filter with grep, or tail. "
+        "Home directories and secret-bearing files are refused, and secret values are redacted.",
+        ReadFileArguments),
+    "file_info": ToolSpec(
+        "ubuntu_file_info",
+        "Report whether a path exists on the Ubuntu VM and its type, size, owner, mode and timestamps. Symlinks "
+        "report whether their target exists. Reads no contents.", PathArguments),
+    "list_dir": ToolSpec(
+        "ubuntu_list_dir",
+        "List a directory on the Ubuntu VM with each entry's type, size, owner and modification time.",
+        ListDirArguments),
+    "disk_usage": ToolSpec(
+        "ubuntu_disk_usage",
+        "Find the largest directories under a path on the Ubuntu VM, on the same filesystem, with total and free "
+        "space. Directories the diagnostics account cannot read are counted and excluded.", DiskUsageArguments),
+    "packages": ToolSpec(
+        "ubuntu_packages",
+        "List installed Debian packages on the Ubuntu VM matching a glob, with version, status and install or "
+        "upgrade time.", PackagesArguments),
+    "package_owner": ToolSpec(
+        "ubuntu_package_owner",
+        "Report which installed package provides a path on the Ubuntu VM. A path no package owns was installed "
+        "by hand.", PathArguments),
+}
+
+
+def fit(result: dict, budget: int, keep_end: bool) -> dict:
+    """Drop list items until the result fits, keeping the newest end of logs. Records how many were left out."""
+    def size(value):
+        return len(json.dumps(value, ensure_ascii=False).encode())
+
+    if size(result) <= budget:
+        return result
+    key = next((k for k in ("entries", "lines", "units", "packages", "largest") if isinstance(result.get(k), list)),
+               None)
+    if key is None:
+        return {"error": "Result too large; narrow the request"}
+    items = list(result[key])
+
+    def shortened(count):
+        kept = (items[-count:] if count else []) if keep_end else items[:count]
+        return {**result, key: kept, "omitted": len(items) - count,
+                "hint": "Output was shortened to fit. Narrow with since, grep, lines or offset."}
+
+    # Binary search for the most items that fit, measuring the exact result returned.
+    low, high = 0, len(items)
+    while low < high:
+        middle = (low + high + 1) // 2
+        if size(shortened(middle)) <= budget:
+            low = middle
+        else:
+            high = middle - 1
+    return shortened(low) if size(shortened(low)) <= budget else {"error": "Result too large; narrow the request"}
+
+
+@dataclass
+class UbuntuReader:
+    client: UbuntuMcpClient
+    reader: str
+    budget: int
+
+    @property
+    def spec(self) -> ToolSpec:
+        return READERS[self.reader]
+
+    async def execute(self, arguments: Arguments) -> JsonValue:
+        values = arguments.model_dump()
+        try:
+            result = await self.client.investigate(self.reader, values)
+        except McpReadError as error:
+            return {"error": str(error), "code": "mcp_read"}
+        # The server redacts secret patterns. Also redact per value here, including the agent's own token.
+        result = clean(result, (self.client.token,))
+        oldest_first = bool(values.get("oldest_first")) or (self.reader == "read_file" and not values.get("tail"))
+        return fit(result, self.budget, keep_end=not oldest_first)

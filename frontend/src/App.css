@@ -680,3 +680,8 @@
 body:has(.maintenance-dialog[open]) {
   overflow: hidden;
 }
+
+/* Narrative reports are Markdown. Keep their line breaks and lists readable. */
+.report .prose {
+  white-space: pre-wrap;
+}

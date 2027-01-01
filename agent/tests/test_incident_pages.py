@@ -147,8 +147,8 @@ def test_configuration_only_exposes_public_settings(monkeypatch):
             assert response.headers["cache-control"] == "no-store"
             assert response.json() == {
                 "provider": "openai", "model": "example-model", "daily": 11, "history_days": 20,
-                "slack": False, "slack_approval": "disabled", "tools": ["get_export_status"], "deadline": 120,
-                "tool_timeout": 15, "calls": 16, "turns": 8, "settings_file": False,
+                "slack": False, "slack_approval": "disabled", "tools": ["get_export_status"], "deadline": 600,
+                "tool_timeout": 30, "calls": 60, "turns": 20, "settings_file": False,
             }
             assert (await browser.post("/api/configuration", json={"daily": 99})).status_code == 405
 

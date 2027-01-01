@@ -101,10 +101,11 @@ def test_investigation(mode, expected):
         body = json.loads(request.content)
         requests.append(body)
         report = len(requests) == 2
-        args = dict(summary="ok", evidence_ids=["fake" if mode == "fake_id" else "check"]) if report else {}
+        args = dict(conclusion="ok", confidence="high", narrative="ok", remediation="None needed.",
+                    evidence_ids=["fake" if mode == "fake_id" else "check"]) if report else {}
         call = dict(type="function_call", name="submit_report" if report else name,
                     namespace="clanker", call_id="finish" if report else "check", arguments=json.dumps(args))
-        usage = dict(input_tokens=10, output_tokens=5000 if mode == "over" else 10)
+        usage = dict(input_tokens=10, output_tokens=10000 if mode == "over" else 10)
         event = dict(type="response.completed", response=dict(output=[call], usage=usage))
         data = "" if mode == "partial" else "data: " + json.dumps(event) + "\n\n"
         return httpx.Response(200, text=data)

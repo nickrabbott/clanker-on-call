@@ -114,11 +114,14 @@ def investigation_notice(run_id, incident_id, report: dict, origin: str, refresh
         outcome = "unconfirmed" if refresh == "reserved" else refresh
         sections.append(f"Jellyfin guide refresh · {outcome}. Monitoring verifies recovery separately.")
     seen = set()
-    for field, label, limit in (
-        ("summary", "Findings", 450),
-        ("recommendation", "Recommended action", 350),
-        ("hypothesis", "Assessment", 250),
-    ):
+    confidence = report.get("confidence")
+    fields = (
+        (("conclusion", "Conclusion", 450), ("remediation", "Recommended action", 500))
+        if "conclusion" in report else
+        # Reports stored before the narrative format.
+        (("summary", "Findings", 450), ("recommendation", "Recommended action", 350), ("hypothesis", "Assessment", 250))
+    )
+    for field, label, limit in fields:
         text = " ".join(redact(report.get(field) or "").split())
         text = re.sub(r"(?i)https?://\S+", "[link omitted]", text)
         text = re.sub(r"\s*\(call_[\w-]+\)|\bcall_[\w-]+", "", text).strip()
@@ -127,10 +130,12 @@ def investigation_notice(run_id, incident_id, report: dict, origin: str, refresh
         seen.add(text.casefold())
         if len(text) > limit:
             # Never cut a proposed action in half and omit its conditions.
-            if field == "recommendation":
+            if field in ("recommendation", "remediation"):
                 text = "Review the full recommendation in the dashboard."
             else:
                 text = text[:limit].rsplit(" ", 1)[0] + "…"
+        if field == "conclusion" and confidence in ("high", "medium", "low"):
+            label = f"{label} · {confidence} confidence"
         sections.append(f"{label}\n{text}")
     reference = f"Report {str(run_id)[:8]}"
     if incident_id:

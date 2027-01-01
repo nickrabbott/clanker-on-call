@@ -702,12 +702,12 @@ version control.
 
 | Key | Default |
 | --- | ---: |
-| `limits.max_turns` | 8 |
-| `limits.max_calls` | 16 |
-| `limits.deadline_seconds` | 120 |
-| `limits.tool_timeout_seconds` | 15 |
-| `limits.max_result_bytes` | 16384 |
-| `limits.max_output_tokens` | 2048 per turn |
+| `limits.max_turns` | 20 |
+| `limits.max_calls` | 60 |
+| `limits.deadline_seconds` | 600 |
+| `limits.tool_timeout_seconds` | 30 |
+| `limits.max_result_bytes` | 32768 |
+| `limits.max_output_tokens` | 8192 per turn |
 
 ### Converting env files
 
