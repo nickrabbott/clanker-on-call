@@ -330,6 +330,22 @@ def list_dir(path, limit=200):
     return {"path": path, "entries": entries, "count": len(names), "truncated": len(names) > limit}
 
 
+def _filesystem(path):
+    """statvfs of the path, or of its nearest ancestor the service account may enter.
+
+    Root measures sizes inside private directories that the service account cannot
+    enter. du -x stays on one filesystem, so an ancestor reports the same space
+    unless the path is itself a mount point the account cannot enter.
+    """
+    while True:
+        try:
+            return os.statvfs(path)
+        except PermissionError:
+            if path == "/":
+                raise ReadError("Cannot read filesystem space") from None
+            path = os.path.dirname(path)
+
+
 def disk_usage(path="/", depth=1, top=25):
     """Largest directories on the same filesystem. Lists what the account could not read."""
     depth = _count(depth, 0, 3, "depth")
@@ -353,7 +369,7 @@ def disk_usage(path="/", depth=1, top=25):
             sizes.append((int(size), name))
     sizes.sort(reverse=True)
     denied = [line.split("'")[1] for line in error.splitlines() if "Permission denied" in line and "'" in line]
-    usage = os.statvfs(resolved)
+    usage = _filesystem(resolved)
     total, free = usage.f_blocks * usage.f_frsize, usage.f_bavail * usage.f_frsize
     # du prints the requested path's own total last, so without it the scan stopped early.
     complete = any(name == resolved for _, name in sizes)

@@ -229,6 +229,9 @@ def reader(function, *args, **kwargs):
         return function(*args, **kwargs)
     except readers.ReadError as error:
         raise ToolError(str(error)) from None
+    except OSError as error:
+        # The SDK replaces any other exception with a generic message. Name the failure, never file contents.
+        raise ToolError(f"{function.__name__} failed: {type(error).__name__} {error.strerror or ''}".strip()) from None
 
 
 @mcp.tool()

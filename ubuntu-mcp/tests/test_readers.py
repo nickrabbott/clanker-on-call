@@ -287,3 +287,24 @@ def test_disk_usage_flags_partial_scans(monkeypatch, roots):
     monkeypatch.setattr(readers, "_run", lambda command, **kw: ([f"5000\t{roots}/var"], ""))
     result = readers.disk_usage(roots, depth=1)
     assert result["complete"] is False and "time limit" in result["note"]
+
+
+def test_disk_usage_inside_a_private_directory_reports_the_filesystem(monkeypatch, roots):
+    private = f"{roots}/var/log/private"
+    os.makedirs(private)
+    real = os.statvfs
+    monkeypatch.setattr(readers.os, "statvfs", lambda path: (_ for _ in ()).throw(PermissionError(13, "denied"))
+                        if path == private else real(path))
+    monkeypatch.setattr(readers.os.path, "exists", lambda path: path == readers.PRIVILEGED_DU)
+    monkeypatch.setattr(readers, "_run", lambda command, **kw: ([f"9000000000\t{private}"], ""))
+    result = readers.disk_usage(private, depth=0)
+    assert result["measured_as"] == "root" and result["complete"] and result["filesystem_total_gb"] > 0
+
+
+def test_unexpected_os_errors_reach_the_model_by_name(monkeypatch):
+    def broken(*args):
+        raise PermissionError(13, "Permission denied")
+    broken.__name__ = "list_dir"
+    monkeypatch.setattr(readers, "list_dir", broken)
+    with pytest.raises(ToolError, match="list_dir failed: PermissionError Permission denied"):
+        server.list_dir("/x")
