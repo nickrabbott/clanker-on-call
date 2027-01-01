@@ -39,7 +39,7 @@ if [[ $target == mcp || $target == both ]]; then
         exit 1
     }
     extract mcp install.sh server.py readers.py requirements.txt \
-        deploy/clanker-on-call-mcp.service deploy/clanker-on-call-mcp.sudoers deploy/run.sh \
+        deploy/clanker-on-call-mcp.service deploy/clanker-on-call-mcp.sudoers deploy/clanker-du deploy/run.sh \
         deploy/tvguide-override.conf
     # The service account must read its own Python environment, so use the usual umask here.
     (cd mcp && umask 022 && "${clean[@]}" /bin/bash ./install.sh)

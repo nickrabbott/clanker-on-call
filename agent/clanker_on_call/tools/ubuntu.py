@@ -105,7 +105,8 @@ READERS = {
     "disk_usage": ToolSpec(
         "ubuntu_disk_usage",
         "Find the largest directories under a path on the Ubuntu VM, on the same filesystem, with total and free "
-        "space. Directories the diagnostics account cannot read are counted and excluded.", DiskUsageArguments),
+        "space. Measured as root where installed, so every directory outside homes counts; measured_as and "
+        "complete say how far to trust the totals. Names and sizes only, never contents.", DiskUsageArguments),
     "packages": ToolSpec(
         "ubuntu_packages",
         "List installed Debian packages on the Ubuntu VM matching a glob, with version, status and install or "

@@ -21,6 +21,8 @@ from pathlib import Path
 
 READ_ROOTS = ("/var/log", "/etc", "/lib/systemd", "/usr/lib/systemd", "/run/systemd", "/opt", "/srv", "/usr/local")
 HOMES = ("/home", "/root")
+# Root-owned wrapper that measures directory sizes as root. See deploy/clanker-du.
+PRIVILEGED_DU = "/usr/local/sbin/clanker-du"
 DENIED = [re.compile(pattern) for pattern in (
     r"^/etc/g?shadow-?$",
     r"^/etc/ssh/ssh_host_[^/]*_key$",
@@ -67,7 +69,9 @@ def _resolve(path: str) -> str:
     if not isinstance(path, str) or not path.startswith("/") or "\0" in path or len(path) > 4096:
         raise ReadError("Path must be absolute")
     resolved = os.path.realpath(path)
-    if _within(resolved, HOMES):
+    # Written and resolved forms on both sides, in case a home directory is itself a symlink.
+    homes = {form for home in HOMES for form in (home, os.path.realpath(home))}
+    if _within(os.path.normpath(path), homes) or _within(resolved, homes):
         raise ReadError(f"{path}: home directories are not readable")
     return resolved
 
@@ -331,7 +335,17 @@ def disk_usage(path="/", depth=1, top=25):
     depth = _count(depth, 0, 3, "depth")
     top = _count(top, 1, 100, "top")
     resolved = _resolve(path)
-    output, error = _run(["du", "-x", "-B1", f"--max-depth={depth}", "--", resolved], timeout=25)
+    privileged = os.path.exists(PRIVILEGED_DU)
+    if privileged:
+        output, error = _run(["sudo", "-n", PRIVILEGED_DU, resolved, str(depth)], timeout=27)
+        refused = next((line for line in error.splitlines() if line.startswith("clanker-du: ")), None)
+        if refused:
+            raise ReadError(refused.removeprefix("clanker-du: "))
+        if not output and error.lstrip().startswith("sudo:"):
+            # The wrapper is present but sudo refused, for example before the sudoers rule is installed.
+            privileged = False
+    if not privileged:
+        output, error = _run(["du", "-x", "-B1", f"--max-depth={depth}", "--", resolved], timeout=25)
     sizes = []
     for line in output:
         size, _, name = line.partition("\t")
@@ -341,11 +355,19 @@ def disk_usage(path="/", depth=1, top=25):
     denied = [line.split("'")[1] for line in error.splitlines() if "Permission denied" in line and "'" in line]
     usage = os.statvfs(resolved)
     total, free = usage.f_blocks * usage.f_frsize, usage.f_bavail * usage.f_frsize
+    # du prints the requested path's own total last, so without it the scan stopped early.
+    complete = any(name == resolved for _, name in sizes)
+    notes = []
+    if not complete:
+        notes.append("The scan hit its time limit; sizes are partial. Measure a narrower path or lower depth.")
+    if denied:
+        notes.append("Sizes exclude directories the diagnostics account cannot read.")
     return {
-        "path": path, "filesystem_total_gb": round(total / 1e9, 1), "filesystem_free_gb": round(free / 1e9, 1),
+        "path": path, "measured_as": "root" if privileged else "diagnostics account", "complete": complete,
+        "filesystem_total_gb": round(total / 1e9, 1), "filesystem_free_gb": round(free / 1e9, 1),
         "largest": [{"path": name, "gb": round(size / 1e9, 2)} for size, name in sizes[:top]],
         "unreadable_count": len(denied), "unreadable_examples": denied[:10],
-        "note": "Sizes exclude directories the diagnostics account cannot read." if denied else None,
+        "note": " ".join(notes) or None,
     }
 
 

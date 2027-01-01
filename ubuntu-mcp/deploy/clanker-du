@@ -1,0 +1,48 @@
+#!/usr/bin/python3 -I
+"""Directory sizes as root, for investigating full disks. Names and sizes only, never contents.
+
+Installed root-owned at /usr/local/sbin/clanker-du. The MCP service may run it
+through sudo with exactly two arguments: an absolute path and a depth from 0 to
+3. It builds the du command itself, so no caller-supplied option reaches du
+(du --files0-from would print another file's contents in its errors).
+Home directories are refused here, and ProtectHome=yes hides them from the
+service even as root. du -x stays on one filesystem, so network mounts,
+/proc and /sys are never walked.
+"""
+
+import os
+import sys
+
+REFUSED = ("/home", "/root", "/proc", "/sys", "/dev", "/run")
+
+
+def validate(arguments):
+    """Return (resolved path, depth) or raise ValueError with a message safe to show."""
+    if len(arguments) != 2:
+        raise ValueError("usage: clanker-du PATH DEPTH")
+    path, depth = arguments
+    if not path.startswith("/") or "\0" in path or len(path) > 4096:
+        raise ValueError("path must be absolute")
+    if depth not in ("0", "1", "2", "3"):
+        raise ValueError("depth must be 0, 1, 2 or 3")
+    resolved = os.path.realpath(path)
+    # Compare the written and resolved forms of the path with the written and resolved forms of each
+    # refused root, so neither "/var/../root" nor a /home that is itself a symlink slips through.
+    roots = {form for root in REFUSED for form in (root, os.path.realpath(root))}
+    for candidate in (os.path.normpath(path), resolved):
+        if any(candidate == root or candidate.startswith(root + "/") for root in roots):
+            raise ValueError(f"{path}: not measured")
+    if not os.path.isdir(resolved):
+        raise ValueError(f"{path}: not a directory")
+    return resolved, int(depth)
+
+
+if __name__ == "__main__":
+    try:
+        resolved, depth = validate(sys.argv[1:])
+    except ValueError as error:
+        print(f"clanker-du: {error}", file=sys.stderr)
+        sys.exit(2)
+    # Stop before the reader's own timeout so a slow scan reports partial results instead of vanishing.
+    command = ["/usr/bin/timeout", "24", "/usr/bin/du", "-x", "-B1", f"--max-depth={depth}", "--", resolved]
+    os.execv(command[0], command)

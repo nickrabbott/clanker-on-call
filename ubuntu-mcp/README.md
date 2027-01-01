@@ -22,7 +22,7 @@ tools take arguments, and `readers.py` validates each one. They only read.
 | `list_units`, `unit_details` | Unit states, results, restart counts, timestamps, commands, dependencies and unit file age |
 | `read_file` | Text under `/var/log`, `/etc`, the systemd unit directories, `/opt`, `/srv` and `/usr/local`, including rotated `.gz` logs |
 | `file_info`, `list_dir` | Metadata only: existence, type, size, owner, mode, timestamps and symlink targets |
-| `disk_usage` | The largest directories on one filesystem, and what the account could not read |
+| `disk_usage` | The largest directories on one filesystem, measured as root through `clanker-du` |
 | `packages`, `package_owner` | Installed packages with install times, and which package provides a path |
 
 Guardrails, enforced in code:
@@ -39,6 +39,12 @@ Guardrails, enforced in code:
   commands time out within 25 seconds.
 - The service account reads the journal through `systemd-journal`, and
   `/var/log` through `adm`. It cannot read files that neither grants.
+- Directory sizes are the one root-level read. The root-owned
+  `/usr/local/sbin/clanker-du` accepts exactly an absolute path and a depth
+  from 0 to 3, refuses homes, `/proc`, `/sys`, `/dev` and `/run` in both their
+  written and resolved forms, and builds the `du -x` command itself, so no
+  caller option reaches `du`. It reports names and sizes, never contents. If
+  sudo refuses, `disk_usage` measures as the service account and says so.
 
 `host_status` reads `/proc`, `statvfs` and three fixed read-only `systemctl` and
 `timedatectl` queries. It measures only the mounts listed in `HOST_DISKS`

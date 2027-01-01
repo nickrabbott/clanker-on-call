@@ -70,6 +70,17 @@ def test_read_file_refuses(roots, name, reason):
         readers.read_file(path)
 
 
+def test_homes_reached_through_a_symlinked_home_root_are_refused(roots, monkeypatch, tmp_path):
+    # /home itself a symlink to another disk, as on many servers.
+    real = tmp_path / "data-home"
+    (real / "nick").mkdir(parents=True)
+    (real / "nick" / "notes").write_text("private\n")
+    os.symlink(real, f"{roots}/linked-home")
+    monkeypatch.setattr(readers, "HOMES", (f"{roots}/linked-home",))
+    with pytest.raises(readers.ReadError, match="home directories"):
+        readers.file_info(f"{real}/nick/notes")
+
+
 def test_symlinks_are_judged_by_their_target(roots):
     write(f"{roots}/home/nick/secret.txt", "private\n")
     os.symlink(f"{roots}/home/nick/secret.txt", f"{roots}/var/log/innocent.log")
@@ -187,3 +198,92 @@ def test_readers_are_advertised():
     names = {tool.name for tool in asyncio.run(server.mcp.list_tools())}
     assert {"journal", "journal_span", "list_units", "unit_details", "read_file", "file_info", "list_dir",
             "disk_usage", "packages", "package_owner"} <= names
+
+
+# The privileged du wrapper and the reader's use of it.
+
+import importlib.machinery
+import importlib.util
+import pathlib
+import subprocess
+import sys
+
+WRAPPER = pathlib.Path(__file__).resolve().parent.parent / "deploy" / "clanker-du"
+
+
+def load_wrapper():
+    loader = importlib.machinery.SourceFileLoader("clanker_du", str(WRAPPER))
+    spec = importlib.util.spec_from_loader("clanker_du", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("arguments, message", [
+    (["--files0-from=/etc/shadow", "1"], "absolute"),
+    (["/", "--max-depth=9"], "depth"),
+    (["/", "1", "extra"], "usage"),
+    (["/"], "usage"),
+    (["/home/nick", "1"], "not measured"),
+    (["/var/../root", "0"], "not measured"),
+    (["/proc", "1"], "not measured"),
+    (["/etc/hostname", "0"], "not a directory"),
+])
+def test_wrapper_refuses_unsafe_arguments(arguments, message):
+    with pytest.raises(ValueError, match=message):
+        load_wrapper().validate(arguments)
+
+
+def test_wrapper_follows_symlinks_before_checking(tmp_path):
+    link = tmp_path / "innocent"
+    link.symlink_to("/home")
+    with pytest.raises(ValueError, match="not measured"):
+        load_wrapper().validate([str(link), "1"])
+
+
+def test_wrapper_accepts_a_directory_and_depth():
+    assert load_wrapper().validate(["/", "2"]) == ("/", 2)
+
+
+def test_wrapper_reports_refusals_without_running_du():
+    result = subprocess.run([sys.executable, "-I", str(WRAPPER), "--files0-from=/etc/passwd", "1"],
+                            capture_output=True, text=True)
+    assert result.returncode == 2 and result.stderr.startswith("clanker-du: ") and not result.stdout
+
+
+def test_sudo_rule_allows_only_the_wrapper():
+    rules = [line for line in (WRAPPER.parent / "clanker-on-call-mcp.sudoers").read_text().splitlines()
+             if line and not line.startswith("#")]
+    assert rules == ["clanker-on-call-mcp ALL=(root) NOPASSWD: /usr/bin/systemctl start --no-block tvguide.service",
+                     "clanker-on-call-mcp ALL=(root) NOPASSWD: /usr/local/sbin/clanker-du *"]
+
+
+def test_disk_usage_measures_as_root_when_the_wrapper_is_installed(monkeypatch, roots):
+    commands = []
+    monkeypatch.setattr(readers.os.path, "exists", lambda path: path == readers.PRIVILEGED_DU)
+    monkeypatch.setattr(readers, "_run", lambda command, **kw: commands.append(command) or (
+        [f"9000000000\t{roots}/opt", f"12000000000\t{roots}"], ""))
+    result = readers.disk_usage(roots, depth=1)
+    assert commands == [["sudo", "-n", readers.PRIVILEGED_DU, roots, "1"]]
+    assert result["measured_as"] == "root" and result["complete"] and result["unreadable_count"] == 0
+
+
+def test_disk_usage_falls_back_when_sudo_refuses(monkeypatch, roots):
+    answers = iter([([], "sudo: a password is required\n"), ([f"1000\t{roots}"], "")])
+    monkeypatch.setattr(readers.os.path, "exists", lambda path: path == readers.PRIVILEGED_DU)
+    monkeypatch.setattr(readers, "_run", lambda command, **kw: next(answers))
+    assert readers.disk_usage(roots, depth=0)["measured_as"] == "diagnostics account"
+
+
+def test_disk_usage_passes_on_wrapper_refusals(monkeypatch, roots):
+    monkeypatch.setattr(readers.os.path, "exists", lambda path: path == readers.PRIVILEGED_DU)
+    monkeypatch.setattr(readers, "_run", lambda command, **kw: ([], "clanker-du: /x: not measured\n"))
+    with pytest.raises(readers.ReadError, match="not measured"):
+        readers.disk_usage(roots, depth=0)
+
+
+def test_disk_usage_flags_partial_scans(monkeypatch, roots):
+    monkeypatch.setattr(readers.os.path, "exists", lambda path: False)
+    monkeypatch.setattr(readers, "_run", lambda command, **kw: ([f"5000\t{roots}/var"], ""))
+    result = readers.disk_usage(roots, depth=1)
+    assert result["complete"] is False and "time limit" in result["note"]

@@ -61,6 +61,7 @@ sed "s#@XMLTV_MOUNT@#$XMLTV_MOUNT#" deploy/tvguide-override.conf \
 install -m 755 deploy/run.sh "$EXPORT"
 
 echo "== MCP server"
+install -o root -g root -m 755 deploy/clanker-du /usr/local/sbin/clanker-du
 install -m 440 deploy/clanker-on-call-mcp.sudoers /etc/sudoers.d/clanker-on-call-mcp
 install -m 644 deploy/clanker-on-call-mcp.service /etc/systemd/system/
 systemctl daemon-reload

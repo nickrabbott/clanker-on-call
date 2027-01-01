@@ -1,2 +1,4 @@
 # The only privileged action available to the MCP server.
 clanker-on-call-mcp ALL=(root) NOPASSWD: /usr/bin/systemctl start --no-block tvguide.service
+# Directory sizes as root, names and sizes only. clanker-du validates both arguments itself.
+clanker-on-call-mcp ALL=(root) NOPASSWD: /usr/local/sbin/clanker-du *
