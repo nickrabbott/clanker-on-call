@@ -13,7 +13,7 @@ from urllib.parse import quote, urlencode, urlsplit
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from clanker_on_call.services import truenas_reads
-from clanker_on_call.tools.sanitize import redact
+from clanker_on_call.tools.sanitize import hide_secrets, redact
 
 
 class _App(BaseModel):
@@ -79,9 +79,7 @@ READ_PATH = r"^[a-z0-9_]+(?:/[a-z0-9_.:@-]+){0,7}$"
 READ_FILTER = r"^[a-z0-9_.]{1,64}$"
 READ_LIMIT = 8 * 1024 * 1024
 _ID = "{id_}"
-SECRET_FIELD = re.compile(r"(?i)pass(word|wd|phrase)?$|pass(word|wd|phrase)_|pwd|secret|token|api_?key|"
-                          r"private_?key|privatekey|bindpw|credential|keytab|hash$|^key$|^otp|psk|community|"
-                          r"^attributes$")
+
 
 
 def _endpoint(path: str) -> str:
@@ -105,16 +103,6 @@ def refused_read(path: str) -> str | None:
                                            else "Top-level reads include pool, disk, alert/list, app, vm, service, "
                                                 "interface, system/info, sharing/nfs and replication."))
     return None
-
-
-def hide_secrets(value):
-    """Replace secret-named fields' values. Flags and numbers stay, so 'password_disabled: true' still reads."""
-    if isinstance(value, dict):
-        return {key: "[redacted]" if SECRET_FIELD.search(key) and isinstance(value[key], (str, list, dict))
-                and value[key] else hide_secrets(value[key]) for key in value}
-    if isinstance(value, list):
-        return [hide_secrets(item) for item in value]
-    return value
 
 
 class _PinMismatch(Exception):

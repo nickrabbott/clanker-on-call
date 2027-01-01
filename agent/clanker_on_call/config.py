@@ -27,6 +27,8 @@ from clanker_on_call.services.vm import UbuntuMcpClient
 from clanker_on_call.services.xmltv import XMLTVFile
 from clanker_on_call.tools.hdhomerun import HdHomerunHealthTool
 from clanker_on_call.tools.jellyfin import (
+    JELLYFIN_GET,
+    JellyfinGetTool,
     JellyfinGuideCoverageTool,
     JellyfinExternalHealthTool,
     JellyfinHealthTool,
@@ -326,6 +328,8 @@ def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
         JellyfinHealthTool.spec: lambda: JellyfinHealthTool(jellyfin()),
         JellyfinGuideCoverageTool.spec: lambda: JellyfinGuideCoverageTool(jellyfin(), load_guide_channels()),
         JellyfinRefreshStatusTool.spec: lambda: JellyfinRefreshStatusTool(jellyfin()),
+        JELLYFIN_GET: lambda: JellyfinGetTool(jellyfin().read, Limits.from_settings().max_result_bytes - 1024,
+                                              (jellyfin().api_key,)),
         XmltvStatus.spec: lambda: XmltvStatus(vm()),
     }
     if host_metrics():

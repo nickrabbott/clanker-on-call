@@ -42,6 +42,8 @@ class GuideReads:
         "ubuntu_file_info", "ubuntu_list_dir", "ubuntu_disk_usage", "ubuntu_packages", "ubuntu_package_owner",
         "ubuntu_processes", "ubuntu_resources", "ubuntu_network", "ubuntu_connections", "ubuntu_mounts",
         "ubuntu_resolve",
+        # Jellyfin API, GET only. Reviewed reads and parameters in services/jellyfin_reads.py.
+        "jellyfin_get",
         # TrueNAS REST, GET only. Credential endpoints refused and secret fields redacted in the client.
         "truenas_get",
         # Loki's read API: any LogQL query within time, entry and size bounds.

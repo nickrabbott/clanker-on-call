@@ -52,3 +52,19 @@ def fit(result: dict, budget: int, keep_end: bool) -> dict:
         else:
             high = middle - 1
     return shortened(low) if size(shortened(low)) <= budget else {"error": "Result too large; narrow the request"}
+
+
+# Fields whose names mark a secret, in any case convention: password, bindpw, AccessToken, privatekey, api_key.
+SECRET_FIELD = re.compile(r"(?i)pass(word|wd|phrase)?$|pass(word|wd|phrase)_|pwd|secret|token|api_?key|"
+                          r"private_?key|privatekey|bindpw|credential|keytab|hash$|^key$|^otp|psk|community|"
+                          r"^attributes$")
+
+
+def hide_secrets(value):
+    """Replace secret-named fields' values. Flags and numbers stay, so 'password_disabled: true' still reads."""
+    if isinstance(value, dict):
+        return {key: "[redacted]" if SECRET_FIELD.search(key) and isinstance(value[key], (str, list, dict))
+                and value[key] else hide_secrets(value[key]) for key in value}
+    if isinstance(value, list):
+        return [hide_secrets(item) for item in value]
+    return value

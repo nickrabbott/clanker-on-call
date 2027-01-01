@@ -134,7 +134,7 @@ def test_complete_preflight_with_optional_checks_disabled(tmp_path, monkeypatch,
     text = capsys.readouterr().out
     # Nine Ubuntu readers answer without arguments. Seven need arguments, so doctor skips them.
     assert text.count("OK  ") == 17
-    assert text.count("SKIP") == 9
+    assert text.count("SKIP") == 10
     assert "FAIL" not in text
     # A reachability probe, not a scan of the whole disk.
     assert probed["disk_usage"]["path"] == "/etc" and probed["disk_usage"]["depth"] == 0

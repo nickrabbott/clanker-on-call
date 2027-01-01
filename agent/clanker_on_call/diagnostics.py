@@ -137,7 +137,7 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
         state = data.get("system_state") or "unknown"
         revision = data.get("revision") or "unrecorded"
         return state == "running", f"systemd {state}, {data.get('failed_units')} failed units, MCP at {revision}"
-    if name.startswith(("ubuntu_", "loki_", "prometheus_", "truenas_get")):
+    if name.startswith(("ubuntu_", "loki_", "prometheus_", "truenas_get", "jellyfin_get")):
         # Broad readers: a successful read is the check. Content is evidence, not a verdict.
         return "error" not in data, data.get("error") or "Reader answered"
     if name == "get_export_status":

@@ -11,8 +11,56 @@ from urllib.error import HTTPError
 
 import httpx2 as httpx
 
+from clanker_on_call.services import jellyfin_reads
 from clanker_on_call.services.errors import ServiceError
 from clanker_on_call.services.http import open_response
+from clanker_on_call.tools.sanitize import hide_secrets, redact
+
+# Broad reads. GET only, and only the reviewed reads and query parameters in jellyfin_reads.py.
+READ_PATH = re.compile(r"^(?:/[A-Za-z0-9 _.,:@'()&!+-]{1,200}){1,10}$")
+READ_LIMIT = 8 * 1024 * 1024
+LOG_LIMIT = 64 * 1024 * 1024
+
+
+def _pattern(template: str) -> re.Pattern:
+    parts = re.split(r"(\{[^}]+\})", template)
+    return re.compile("^" + "".join("[^/]+" if part.startswith("{") else re.escape(part) for part in parts) + "$")
+
+
+_TEMPLATES = {template: _pattern(template) for group in (jellyfin_reads.ALLOWED, jellyfin_reads.ACTIONS,
+                                                         jellyfin_reads.CREDENTIALS, jellyfin_reads.MEDIA)
+              for template in group}
+
+
+def read_template(path: str) -> str | None:
+    """The OpenAPI template a concrete path calls. A literal path wins over a template such as /Artists/{name}."""
+    if path in _TEMPLATES:
+        return path
+    matches = [template for template, pattern in _TEMPLATES.items() if pattern.match(path)]
+    return min(matches, key=lambda template: template.count("{")) if matches else None
+
+
+def refused_read(path: str, params: dict) -> str | None:
+    if not READ_PATH.fullmatch(path) or "/../" in path + "/" or "/./" in path + "/":
+        return "Path must be an API path such as /System/Info or /Items"
+    template = read_template(path)
+    if template in jellyfin_reads.CREDENTIALS:
+        return f"Returns {jellyfin_reads.CREDENTIALS[template]} and is never read"
+    if template in jellyfin_reads.ACTIONS:
+        return f"Never called: it {jellyfin_reads.ACTIONS[template]}"
+    if template in jellyfin_reads.MEDIA:
+        return "Returns media, images or files, not diagnostic text"
+    if template not in jellyfin_reads.ALLOWED:
+        section = "/" + path.strip("/").split("/", 1)[0]
+        nearby = sorted(t for t in jellyfin_reads.ALLOWED if t == section or t.startswith(section + "/"))
+        return ("Not a reviewed read. " + (f"Reads under {section}: {', '.join(nearby[:40])}" if nearby else
+                "Reads include /System/Info, /System/Logs, /System/ActivityLog/Entries, /ScheduledTasks, "
+                "/Sessions, /Library/VirtualFolders, /LiveTv/Info, /LiveTv/Timers, /Plugins and /Items."))
+    unknown = sorted(set(params) - set(jellyfin_reads.ALLOWED[template]))
+    if unknown:
+        accepted = ", ".join(jellyfin_reads.ALLOWED[template]) or "none"
+        return f"{template} does not take {', '.join(unknown)}. It accepts: {accepted}"
+    return None
 
 
 def _health_body(response) -> dict:
@@ -37,6 +85,39 @@ class JellyfinClient:
     @property
     def auth_headers(self):
         return {"Authorization": f'MediaBrowser Token="{self.api_key}"'}
+
+    def read(self, path: str, params: dict, lines: int = 200, grep: str = "") -> dict:
+        """GET one reviewed API path. JSON comes back with secret fields hidden; text as its last matching lines."""
+        if reason := refused_read(path, params):
+            return {"error": reason, "code": "refused"}
+        query = urllib.parse.urlencode({k: str(v).lower() if type(v) is bool else v for k, v in params.items()})
+        url = self.jellyfin_url + urllib.parse.quote(path, safe="/:@,'()&!+") + (f"?{query}" if query else "")
+        request = urllib.request.Request(url, headers=self.auth_headers)
+        with open_response(request, "Jellyfin", error_details=self._error_details) as response:
+            kind = response.headers.get("Content-Type") or ""
+            if "json" in kind:
+                body = response.read(READ_LIMIT + 1)
+                if len(body) > READ_LIMIT:
+                    return {"error": "Jellyfin response over 8 MiB; add parameters such as limit or a narrower path"}
+                return {"data": hide_secrets(json.loads(body))}
+            if not kind.startswith("text/"):
+                return {"error": f"Jellyfin returned {kind or 'unknown content'}, not text"}
+            pattern = re.compile(grep) if grep else None
+            kept, total, matched, read = [], 0, 0, 0
+            for raw in response:
+                read += len(raw)
+                if read > LOG_LIMIT:
+                    break
+                total += 1
+                text = raw.decode("utf-8", "replace").rstrip("\r\n")
+                if pattern and not pattern.search(text):
+                    continue
+                matched += 1
+                kept.append(redact(text[:2000], (self.api_key,)))
+                if len(kept) > lines:
+                    kept.pop(0)
+            return {"data": {"lines": kept, "total_lines": total, "matched_lines": matched,
+                             "complete": read <= LOG_LIMIT}}
 
     def _error_details(self, error: HTTPError) -> dict:
         details = {}

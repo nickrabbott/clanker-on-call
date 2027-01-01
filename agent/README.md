@@ -148,6 +148,14 @@ return credentials are refused before anything is sent. Secret-named fields
 are redacted, ZFS properties are reduced to their values, and the model can
 page lists and choose fields.
 
+`jellyfin_get` reads the Jellyfin API the same way: server info, log files
+(their last matching lines), the activity log, scheduled tasks, sessions,
+devices, users, libraries, live TV and plugins. Only the reviewed reads in
+`services/jellyfin_reads.py` are allowed, built from the OpenAPI description
+Jellyfin serves at `/api-docs/openapi.json`, and each accepts only the query
+parameters that description declares. Endpoints that act, broadcast on the
+network or call third parties, return API keys, or stream media are refused.
+
 ```bash
 ./dev tools list
 ./dev doctor
