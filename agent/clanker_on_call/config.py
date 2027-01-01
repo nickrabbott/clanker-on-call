@@ -348,6 +348,8 @@ def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
         factories[truenas.HEALTH] = lambda: truenas.TrueNasTool(truenas.HEALTH, nas().probe_health)
         factories[truenas.APPS] = lambda: truenas.TrueNasTool(truenas.APPS, nas().apps)
         factories[truenas.UPDATES] = lambda: truenas.TrueNasTool(truenas.UPDATES, nas().updates)
+        read_budget = Limits.from_settings().max_result_bytes - 1024
+        factories[truenas.GET] = lambda: truenas.TrueNasGetTool(nas().read, read_budget, (nas()._key,))
     if tuner := load_hdhomerun():
         factories[HdHomerunHealthTool.spec] = lambda: HdHomerunHealthTool(tuner)
     # Distinct names: the lambdas above read their variables when called, not when defined.

@@ -130,6 +130,16 @@ with their stream labels. Both use Loki's read API only. Results are bounded,
 shortened to the newest lines when large, and secret-looking values are
 redacted. Whatever Promtail ships becomes visible without code changes.
 
+With TrueNAS configured, `truenas_get` reads the TrueNAS REST API with GET:
+pools, datasets, disks, alerts, apps, VMs, services, network, shares,
+snapshots, replication, SMART results and jobs. TrueNAS serves some actions as
+GET, such as a boot pool scrub, so GET alone does not make a read. Only the
+reviewed reads in `services/truenas_reads.py` are allowed, built from the
+OpenAPI description TrueNAS serves at `/api/v2.0`; actions and endpoints that
+return credentials are refused before anything is sent. Secret-named fields
+are redacted, ZFS properties are reduced to their values, and the model can
+page lists and choose fields.
+
 ```bash
 ./dev tools list
 ./dev doctor
