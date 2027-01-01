@@ -144,7 +144,8 @@ class UbuntuMcpClient:
     async def _call(self, name: str, arguments: dict, timeout: float) -> dict:
         headers = {"Authorization": f"Bearer {self.token}"}
         async with asyncio.timeout(timeout):
-            async with httpx2.AsyncClient(headers=headers, trust_env=False) as http:
+            # httpx stops reading after 5 seconds by default. Journal reads over a large journal take longer.
+            async with httpx2.AsyncClient(headers=headers, trust_env=False, timeout=timeout) as http:
                 async with streamable_http_client(self.url, http_client=http) as streams:
                     async with ClientSession(*streams) as session:
                         await session.initialize()
@@ -161,7 +162,7 @@ class UbuntuMcpClient:
     async def _request(self, name: str | None) -> str:
         headers = {"Authorization": f"Bearer {self.token}"}
         async with asyncio.timeout(20):
-            async with httpx2.AsyncClient(headers=headers, trust_env=False) as http:
+            async with httpx2.AsyncClient(headers=headers, trust_env=False, timeout=20) as http:
                 async with streamable_http_client(self.url, http_client=http) as streams:
                     async with ClientSession(*streams) as session:
                         await session.initialize()

@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable
 
 from clanker_on_call.agent.context import build_context
-from clanker_on_call.agent.models import Model, Outcome, StopReason
+from clanker_on_call.agent.models import Model, Outcome, Rejection, StopReason
 from clanker_on_call.config import Limits
 from clanker_on_call.incidents.models import Incident
 from clanker_on_call.policies.permissions import Policy
@@ -25,6 +25,15 @@ async def investigate(
     specs = tuple(tool.spec for tool in registry.values())
     seen: set[str] = set()
     exhausted = Outcome(StopReason.BUDGET_EXHAUSTED)
+    # A rejected report is answered with the reason so the model can correct it, at most this many times.
+    corrections = 2
+
+    def reject(call_ids: tuple[str, ...], reason: str) -> None:
+        for call_id in call_ids:
+            observations.append(Observation(call_id, error=f"Report rejected: {reason}. Fix it and call submit_report again."))
+            trace({"read_failed": False, "tool": "submit_report", "id": call_id, "error": f"Report rejected: {reason}",
+                   "truncated": False, "ms": 0})
+
     try:
         async with asyncio.timeout(limits.deadline_seconds):
             for number in range(1, limits.max_turns + 1):
@@ -35,11 +44,21 @@ async def investigate(
                 )
                 trace({"turn": number, "input": turn.input_tokens, "output": turn.output_tokens})
                 calls = turn.decision
+                if isinstance(calls, Outcome) and calls.reason == StopReason.COMPLETED:
+                    ids = {o.call_id for o in observations if o.error is None}
+                    cited = set(calls.report.evidence_ids) if calls.report else set()
+                    if calls.report and cited and cited <= ids:
+                        return calls
+                    reason = ("evidence_ids must list at least one successful observation" if not cited else
+                              f"evidence_ids not among successful observations: {', '.join(sorted(cited - ids))[:300]}")
+                    calls = Rejection((calls.call_id,) if calls.call_id else (), reason)
+                if isinstance(calls, Rejection):
+                    if corrections == 0 or not calls.call_ids or number == limits.max_turns:
+                        return Outcome(StopReason.INCONCLUSIVE)
+                    corrections -= 1
+                    reject(calls.call_ids, calls.reason)
+                    continue
                 if isinstance(calls, Outcome):
-                    if calls.reason == StopReason.COMPLETED:
-                        ids = {o.call_id for o in observations if o.error is None}
-                        if not calls.report or not calls.report.evidence_ids or not set(calls.report.evidence_ids) <= ids:
-                            return Outcome(StopReason.INCONCLUSIVE)
                     return calls
                 if len(seen) + len(calls) > limits.max_calls or number == limits.max_turns:
                     return exhausted
