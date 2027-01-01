@@ -11,13 +11,15 @@ wrong types are rejected so a typo cannot silently fall back to a default.
 The file is read once per process. Restart to apply changes.
 """
 
+import errno
 import os
 import re
 import tomllib
 from functools import cache
 from pathlib import Path
 
-# Kinds: str, int, float, bool, list (comma-joined), secret ({ file = ... } only).
+# Kinds: str, int, float, bool, list (comma-joined), secret ({ file = ... } only, read as the value),
+# path (a path string, or { file = ... } resolved relative to this file and kept as a path).
 SECTIONS: dict[str, dict[str, tuple[str, str]]] = {
     "clanker": {
         "auto": ("CLANKER_AUTO", "bool"),
@@ -31,7 +33,7 @@ SECTIONS: dict[str, dict[str, tuple[str, str]]] = {
         "include_logs": ("CLANKER_INCLUDE_LOGS", "bool"),
         "maintenance_actions": ("CLANKER_MAINTENANCE_ACTIONS", "list"),
         "release_review": ("CLANKER_RELEASE_REVIEW", "str"),
-        "release_registry_path": ("CLANKER_RELEASE_REGISTRY_PATH", "str"),
+        "release_registry_path": ("CLANKER_RELEASE_REGISTRY_PATH", "path"),
         "daily_release_reviews": ("CLANKER_DAILY_RELEASE_REVIEWS", "int"),
         "allow_guide_refresh": ("CLANKER_ALLOW_GUIDE_REFRESH", "bool"),
         "allow_jellyfin_redeploy": ("CLANKER_ALLOW_JELLYFIN_REDEPLOY", "bool"),
@@ -73,7 +75,7 @@ SECTIONS: dict[str, dict[str, tuple[str, str]]] = {
     "services.guide": {
         "channels": ("GUIDE_CHANNELS", "list"),
         "min_days": ("GUIDE_MIN_DAYS", "float"),
-        "xmltv_path": ("XMLTV_PATH", "str"),
+        "xmltv_path": ("XMLTV_PATH", "path"),
         "include_xmltv": ("CLANKER_INCLUDE_XMLTV", "bool"),
     },
     "services.ubuntu": {
@@ -81,7 +83,7 @@ SECTIONS: dict[str, dict[str, tuple[str, str]]] = {
         "mcp_token": ("VM_MCP_TOKEN", "secret"),
         "maintenance_url": ("UBUNTU_MAINTENANCE_URL", "str"),
         "maintenance_token": ("UBUNTU_MAINTENANCE_TOKEN", "secret"),
-        "maintenance_ca_path": ("UBUNTU_MAINTENANCE_CA_PATH", "str"),
+        "maintenance_ca_path": ("UBUNTU_MAINTENANCE_CA_PATH", "path"),
         "host_metrics": ("UBUNTU_HOST_METRICS", "bool"),
         "disk_max_used_percent": ("UBUNTU_DISK_MAX_USED_PERCENT", "float"),
         "memory_min_available_percent": ("UBUNTU_MEMORY_MIN_AVAILABLE_PERCENT", "float"),
@@ -152,12 +154,28 @@ def describe(message: str) -> str:
     return re.sub(r"\b[A-Z][A-Z0-9_]{2,}\b", lambda match: key_for(match.group()), message)
 
 
+def file_reason(error: OSError) -> str:
+    """Say why a file could not be used, in words an operator can act on. Never includes contents."""
+    if error.errno in (errno.EACCES, errno.EPERM):
+        return f"permission denied for uid {os.getuid()} gid {os.getgid()}"
+    reasons = {errno.ENOENT: "not found", errno.EROFS: "read-only file system", errno.EISDIR: "is a directory",
+               errno.ENOTDIR: "a parent is not a directory", errno.ENOSPC: "no space left"}
+    return reasons.get(error.errno) or error.strerror or type(error).__name__
+
+
 class SettingsFileError(ValueError):
     """Safe to display. Names the key, never the value."""
 
 
 def _convert(key: str, kind: str, value, base: Path) -> tuple[str, str]:
     """Return (suffix, text). The suffix is "_FILE" for secrets."""
+    if kind == "path":
+        if isinstance(value, str) and value.strip():
+            return "", value.strip()
+        if isinstance(value, dict) and set(value) == {"file"} and isinstance(value["file"], str) \
+                and value["file"].strip():
+            return "", str((base / value["file"].strip()).resolve())
+        raise SettingsFileError(f'{key} must be a path or {{ file = "path" }}')
     if kind == "secret":
         if not isinstance(value, dict) or set(value) != {"file"} or not isinstance(value["file"], str) \
                 or not value["file"].strip():
@@ -221,8 +239,8 @@ def _load(path: str) -> dict[str, str]:
     try:
         with open(path, "rb") as handle:
             data = tomllib.load(handle)
-    except OSError:
-        raise SettingsFileError("Cannot read CLANKER_CONFIG") from None
+    except OSError as error:
+        raise SettingsFileError(f"Cannot read CLANKER_CONFIG at {path}: {file_reason(error)}") from None
     except tomllib.TOMLDecodeError as error:
         # tomllib messages give the position, not the content.
         raise SettingsFileError(f"CLANKER_CONFIG is not valid TOML: {error}") from None

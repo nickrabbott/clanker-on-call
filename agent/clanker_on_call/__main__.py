@@ -35,6 +35,8 @@ def cli(argv=None):
     manual.add_argument("--incident-id", help="Link the investigation to an existing incident UUID")
     manual.add_argument("--guidance", default="", help="Trusted operator guidance only. Never paste alerts here.")
     commands.add_parser("doctor", help="Check configuration and perform read-only probes without inference")
+    settings = commands.add_parser("config", help="Check the settings file without contacting services")
+    settings.add_argument("action", choices=["check"])
     notify = commands.add_parser("notify", help="Check outbound notification delivery")
     notify.add_argument("action", choices=["test", "test-redeploy"])
     for command in (serve, manual, notify):
@@ -87,6 +89,9 @@ def cli(argv=None):
     if not args.command:
         return main()
 
+    if args.command == "config":
+        from clanker_on_call.config_check import check, report
+        return report(check())
     if args.command in {"doctor", "tools"}:
         from clanker_on_call.diagnostics import diagnose
         return asyncio.run(diagnose(args))
@@ -122,11 +127,18 @@ def entrypoint():
     import jwt
     import sys
 
+    from clanker_on_call.settings_file import file_reason
+
     try:
         return cli()
     except (AuthError, SettingError) as error:
         print(str(error), file=sys.stderr)
-    except (httpx2.HTTPError, jwt.PyJWTError, OSError, ValueError, KeyError, TypeError) as error:
+    except OSError as error:
+        # A path and a reason are safe to show. File contents never reach this message.
+        where = f" at {error.filename}" if error.filename else ""
+        print(f"Command failed: {type(error).__name__}{where}: {file_reason(error)}. "
+              "Run `python -m clanker_on_call config check` for every configuration problem.", file=sys.stderr)
+    except (httpx2.HTTPError, jwt.PyJWTError, ValueError, KeyError, TypeError) as error:
         # OAuth errors may include credentials or callback parameters.
         print(f"Command failed ({type(error).__name__}). Check configuration and auth status.", file=sys.stderr)
     return 1

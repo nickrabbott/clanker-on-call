@@ -1,6 +1,7 @@
 """Operator-only, single-use maintenance previews and durable verification."""
 
 import asyncio
+import ssl
 import hashlib
 import json
 import logging
@@ -9,6 +10,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from clanker_on_call.config import SettingError, get_setting, load_jellyfin, load_truenas, load_vm
+from clanker_on_call.settings_file import file_reason
 from clanker_on_call.services.errors import ServiceError
 from clanker_on_call.services.ubuntu_maintenance import UbuntuMaintenance
 
@@ -38,8 +40,14 @@ def configured(history):
     if scopes - JELLYFIN:
         token = get_setting("UBUNTU_MAINTENANCE_TOKEN")
         vm = load_vm()
-        guest = UbuntuMaintenance(get_setting("UBUNTU_MAINTENANCE_URL"), token,
-                                  get_setting("UBUNTU_MAINTENANCE_CA_PATH", "") or None)
+        ca_path = get_setting("UBUNTU_MAINTENANCE_CA_PATH", "") or None
+        try:
+            guest = UbuntuMaintenance(get_setting("UBUNTU_MAINTENANCE_URL"), token, ca_path)
+        except OSError as error:
+            # ssl reports a missing CA file without its name.
+            raise SettingError(f"Cannot load UBUNTU_MAINTENANCE_CA_PATH at {ca_path}: {file_reason(error)}") from None
+        except ssl.SSLError:
+            raise SettingError(f"UBUNTU_MAINTENANCE_CA_PATH at {ca_path} is not a valid PEM certificate") from None
         if (token == get_setting("VM_MCP_TOKEN") or
                 urlsplit(guest.url).hostname != urlsplit(get_setting("VM_MCP_URL")).hostname):
             raise SettingError("Use a dedicated token and the monitored Ubuntu host")

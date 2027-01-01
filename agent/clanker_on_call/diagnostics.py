@@ -1,6 +1,7 @@
 """Local preflight and operator CLI. Never start polling or a model session."""
 
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -9,6 +10,7 @@ from dataclasses import asdict
 
 from pydantic import PositiveFloat, PositiveInt, TypeAdapter, ValidationError
 
+from clanker_on_call.settings_file import describe
 from clanker_on_call.config import (
     CONFIRMATION_SECONDS, DEFAULT_DAILY_RUNS, Limits, SettingError, get_setting, load_schedule, tool_factories,
 )
@@ -187,9 +189,16 @@ async def _doctor(factories, limits):
     def show(state, label, detail):
         nonlocal failed
         failed |= state == "FAIL"
-        print(f"{state:4}  {label:32} {detail}", flush=True)
+        # Messages may use internal setting names. Show the TOML keys people edit.
+        print(f"{state:4}  {describe(label):32} {describe(detail)}", flush=True)
 
     print("Clanker preflight · read-only service probes · no model calls")
+    if os.environ.get("CLANKER_CONFIG"):
+        # Everything serve builds, so a passing doctor means serve starts.
+        from clanker_on_call.config_check import check
+        for level, area, message in check():
+            if level != "OK":
+                show(level, f"Config · {area}", message)
     try:
         _storage_check()
         show("OK", "SQLite", "Write verified and rolled back")
@@ -263,7 +272,7 @@ async def diagnose(args) -> int:
     except SettingError as error:
         print(error, file=sys.stderr)
     except ValidationError:
-        print("Invalid CLANKER limit. Expected positive integers.", file=sys.stderr)
+        print("Invalid [limits] value. Expected positive integers.", file=sys.stderr)
     except ValueError:
         print("Expected --args to be a JSON object.", file=sys.stderr)
     return 2

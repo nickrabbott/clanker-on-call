@@ -13,7 +13,7 @@ from clanker_on_call.monitoring.checks.guide import GuideCheck
 from clanker_on_call.monitoring.checks.health import CalibreWebProbe, CloudflaredProbe, GrafanaProbe, HdHomerunProbe, JellyfinProbe, LokiProbe, NpmAdminProbe, PiholeBlockingProbe, PiholeDnsProbe, NpmProxyProbe, TrueNasPoolsProbe, TrueNasProbe, UbuntuHostProbe, UbuntuMcpProbe, TrueNasVmsProbe
 from clanker_on_call.monitoring.checks.runner import Check
 from clanker_on_call.monitoring.scheduler import Schedule
-from clanker_on_call.settings_file import SettingsFileError, describe, file_settings
+from clanker_on_call.settings_file import SettingsFileError, describe, file_reason, file_settings
 from clanker_on_call.services.hdhomerun import HdHomerunClient
 from clanker_on_call.services.jellyfin import JellyfinClient, JellyfinExternal
 from clanker_on_call.services.nginx import NpmClient
@@ -62,8 +62,10 @@ class SettingError(RuntimeError):
 def _read_secret(name: str, path: str) -> str:
     try:
         return Path(path).read_text().strip()
-    except (OSError, UnicodeError, ValueError):
-        raise SettingError(f"Cannot read the file for {name}") from None
+    except OSError as error:
+        raise SettingError(f"Cannot read the file for {name} at {path}: {file_reason(error)}") from None
+    except (UnicodeError, ValueError):
+        raise SettingError(f"The file for {name} at {path} is not UTF-8 text") from None
 
 
 def _file_settings() -> dict[str, str]:

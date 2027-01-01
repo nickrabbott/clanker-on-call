@@ -58,7 +58,7 @@ def test_doctor_continues_and_does_not_run_model(tmp_path, monkeypatch, capsys):
         assert cli(["doctor"]) == 1
         client.assert_not_called()
     text = capsys.readouterr().out
-    assert "XMLTV_PATH and mount" in text
+    assert "services.guide.xmltv_path and mount" in text
     assert "MCP status read" in text
     assert "1 lines withheld" in text
     assert "private" not in text and "fake-model-key" not in text
@@ -148,7 +148,7 @@ def test_stale_mac_file_excluded(monkeypatch, capsys, tmp_path):
         from clanker_on_call.tools.registry import Observation
         dispatch.return_value = Observation("test", error="offline")
         assert cli(["doctor"]) == 1
-    assert "CLANKER_INCLUDE_XMLTV is off" in capsys.readouterr().out
+    assert "services.guide.include_xmltv is off" in capsys.readouterr().out
 
 
 def test_operator_guidance_and_alert_are_separate():

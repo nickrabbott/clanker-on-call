@@ -252,7 +252,42 @@ volumes and user. The Dockerfile by itself defaults to checks-only polling.
 To run Compose directly on the target host with the same paths and settings,
 use `docker compose --env-file ../homelab.env up -d --no-build`.
 
+### Check the configuration before switching
+
+Run `config check` inside the image you're about to deploy, with the same
+mounts and user as the app. It reads the settings file, opens every secret and
+path it references, checks the data and sign-in directories, and builds every
+component `serve` builds. It reports every problem at once, naming the TOML
+key, the path and the reason (not found, permission denied for the container's
+UID and GID, read-only file system), never a value. It contacts no services.
+
+```bash
+sudo docker run --rm --user 568:568 --read-only --tmpfs /tmp \
+  -v AGENT_DIR/data:/data -v AGENT_DIR/auth:/auth -v AGENT_DIR/secrets:/run/secrets:ro \
+  -v XMLTV_DATASET:/xmltv:ro -e CLANKER_CONFIG=/run/secrets/clanker.toml \
+  ghcr.io/nickrabbott/clanker-on-call:<release-tag> python -m clanker_on_call config check
+```
+
+`doctor` includes the same checks before its service probes, so a passing
+`doctor` means `serve` will start. A settings file that fails either check
+must not go live. Secret and settings files in `AGENT_DIR/secrets` need the
+same owner, group and mode as the existing ones (for example `root:apps` and
+`640` on TrueNAS, where apps run in the `apps` group).
+
+A change to how production is configured is its own deployment step.
+Capture the current settings before anything replaces them, convert them,
+compare the result, validate it in the target image, and only then switch.
+
 ### Verify the first round
+
+Confirm the container runs the intended image and isn't restarting. TrueNAS
+can roll back a failed app update and keep the previous image alongside the
+new configuration:
+
+```bash
+c=$(sudo docker ps --format '{{.Names}}' | grep -m1 clanker)
+sudo docker inspect "$c" --format 'image: {{.Config.Image}}  restarts: {{.RestartCount}}'
+```
 
 Open the private dashboard at / and check that three cards populate, plus
 one each for XMLTV and HDHomeRun when enabled.

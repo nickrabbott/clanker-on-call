@@ -18,6 +18,7 @@ from clanker_on_call.config import (
     investigation_tools, load_checks, load_jellyfin, load_truenas, load_schedule, model_provider, vm_scope,
 )
 from clanker_on_call.history import History
+from clanker_on_call.settings_file import file_reason
 from clanker_on_call.maintenance import Maintenance
 from clanker_on_call import approvals
 from clanker_on_call.releases import ReleaseReview, assess
@@ -57,7 +58,11 @@ class Runtime:
     webhook_setting = "SLACK_WEBHOOK_URL"
 
     def __init__(self):
-        self.history = History(get_setting("CLANKER_DATA", "./data"), positive("CLANKER_HISTORY_DAYS", "30"))
+        data = get_setting("CLANKER_DATA", "./data")
+        try:
+            self.history = History(data, positive("CLANKER_HISTORY_DAYS", "30"))
+        except OSError as error:
+            raise SettingError(f"Cannot use CLANKER_DATA at {data}: {file_reason(error)}") from None
         self.interval = positive("CHECK_INTERVAL", "3600")
         self.auto = get_setting("CLANKER_AUTO", "false").lower() == "true"
         self.allow_redeploy = get_setting("CLANKER_ALLOW_JELLYFIN_REDEPLOY", "false").lower() == "true"
@@ -87,8 +92,11 @@ class Runtime:
                 try:
                     reviews = ReleaseReview(self.history, self.review_release if mode == "assess" else None,
                                             get_setting("CLANKER_RELEASE_REGISTRY_PATH", ""), review_limit)
-                except (OSError, ValueError):
-                    raise SettingError("Cannot read release repository registry. Check the TOML file and mappings.") from None
+                except OSError as error:
+                    raise SettingError("Cannot read CLANKER_RELEASE_REGISTRY_PATH at "
+                                       f"{get_setting('CLANKER_RELEASE_REGISTRY_PATH', '')}: {file_reason(error)}") from None
+                except ValueError:
+                    raise SettingError("CLANKER_RELEASE_REGISTRY_PATH has invalid TOML or repository mappings") from None
             self.maintenance = Maintenance(self.history, load_truenas(), reviews)
             self.service_secrets += (get_setting("TRUENAS_API_KEY"),)
         self.approvals = approvals.configured(self.history)
