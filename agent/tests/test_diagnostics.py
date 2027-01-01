@@ -111,7 +111,10 @@ def test_complete_preflight_with_optional_checks_disabled(tmp_path, monkeypatch,
 
     monkeypatch.setattr(UbuntuMcpClient, "read", read)
 
+    probed = {}
+
     async def investigate(self, name, arguments):
+        probed[name] = arguments
         return {"entries": [], "count": 0}
 
     monkeypatch.setattr(UbuntuMcpClient, "investigate", investigate)
@@ -133,6 +136,8 @@ def test_complete_preflight_with_optional_checks_disabled(tmp_path, monkeypatch,
     assert text.count("OK  ") == 14
     assert text.count("SKIP") == 8
     assert "FAIL" not in text
+    # A reachability probe, not a scan of the whole disk.
+    assert probed["disk_usage"]["path"] == "/etc" and probed["disk_usage"]["depth"] == 0
 
 
 def test_stale_mac_file_excluded(monkeypatch, capsys, tmp_path):

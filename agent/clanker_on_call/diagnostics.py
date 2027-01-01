@@ -226,13 +226,15 @@ async def _doctor(factories, limits):
     except (ValueError, SettingError):
         show("FAIL", "GUIDE_MIN_DAYS", "Expected a positive number")
         hours = 24
+    # Doctor checks that a reader answers, so it measures a small directory instead of the whole disk.
+    PROBE_ARGUMENTS = {"ubuntu_disk_usage": {"path": "/etc", "depth": 0}}
     for spec, factory in factories.items():
         if any(field.is_required() for field in spec.input_model.model_fields.values()):
             show("SKIP", spec.name, "Requires arguments via tools run")
             continue
         start = time.monotonic()
         try:
-            observation = await _probe(spec.name, factory, {}, limits)
+            observation = await _probe(spec.name, factory, PROBE_ARGUMENTS.get(spec.name, {}), limits)
             ok, detail = _summary(spec.name, observation, hours)
         except SettingError as error:
             ok, detail = False, str(error)

@@ -579,7 +579,8 @@ def resources():
     total, available = memory.get("MemTotal", 0), memory.get("MemAvailable", 0)
     try:
         allocated, _, maximum = (int(value) for value in _proc("sys", "fs", "file-nr").split())
-        files = {"open": allocated, "max": maximum}
+        # The kernel reports no limit as the largest signed 64-bit number.
+        files = {"open": allocated, "max": "unlimited" if maximum >= 2**63 - 1 else maximum}
     except (OSError, ValueError):
         files = None
     oom_kills = None

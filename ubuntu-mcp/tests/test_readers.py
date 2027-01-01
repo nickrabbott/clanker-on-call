@@ -409,3 +409,11 @@ def test_resources_without_pressure_support(proc):
     write(proc / "uptime", "10.0 5.0\n")
     result = readers.resources()
     assert result["pressure"] is None and result["open_files"] is None and result["oom_kills_since_boot"] is None
+
+
+def test_resources_names_an_unlimited_file_limit(proc):
+    write(proc / "loadavg", "0.10 0.10 0.10 1/100 1\n")
+    write(proc / "uptime", "10.0 5.0\n")
+    (proc / "sys" / "fs").mkdir(parents=True)
+    write(proc / "sys" / "fs" / "file-nr", "1792\t0\t9223372036854775807\n")
+    assert readers.resources()["open_files"] == {"open": 1792, "max": "unlimited"}
