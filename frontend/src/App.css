@@ -849,6 +849,17 @@ h2.recent {
 
 .runs .run:hover {
   background: #192731;
+  /* The whole row is the link; underlining every line of text inside it reads as noise. */
+  text-decoration: none;
+}
+
+.runs .run:hover strong {
+  color: var(--color-primary);
+}
+
+/* Clip row hover backgrounds to the list's rounded corners. */
+.panel.runs {
+  overflow: hidden;
 }
 
 .runs .run > svg:first-child {
