@@ -85,6 +85,8 @@ export interface Snapshot {
   guide_refresh: boolean
   vm_start: boolean
   redeploy: boolean
+  // Whether this browser may start an investigation: loopback, or signed in through Cloudflare Access.
+  can_ask?: boolean
 }
 
 export function useRecord<T>(path: string) {

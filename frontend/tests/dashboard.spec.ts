@@ -670,3 +670,44 @@ test('narrative reports render a safe subset of Markdown', async ({ page }) => {
   await expect(report.getByText('the log')).toBeVisible()
   expect(alerted).toBe(false)
 })
+
+test('the investigations page starts a free-form investigation when launching is allowed', async ({ page }) => {
+  let posted: { question?: string; request_id?: string } = {}
+  await page.route('**/api/status', (route) => route.fulfill({ json: { ...snapshot, can_ask: true } }))
+  await page.route('**/api/investigations', async (route) => {
+    posted = route.request().postDataJSON()
+    return route.fulfill({ status: 202, json: { id: runId } })
+  })
+  await page.goto('/investigations')
+  const heading = page.getByRole('heading', { name: 'Investigations', level: 1 })
+  const panel = page.locator('.ask')
+  // Between the page heading and the list of runs.
+  expect(await heading.evaluate((h, p) => !!(h.compareDocumentPosition(p!) & Node.DOCUMENT_POSITION_FOLLOWING),
+    await panel.elementHandle())).toBe(true)
+  await panel.getByRole('button', { name: 'New investigation' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Ask Clanker-on-call' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByLabel('What should it look into?').fill('Web pages feel slow to load on the LAN')
+  await dialog.getByRole('button', { name: 'Investigate' }).click()
+  await expect(page).toHaveURL(runPath)
+  expect(posted.question).toBe('Web pages feel slow to load on the LAN')
+  expect(posted.request_id).toMatch(/^[0-9a-f-]{36}$/)
+})
+
+test('refusals stay in the dialog and the panel hides without launch access', async ({ page }) => {
+  await page.route('**/api/status', (route) => route.fulfill({ json: { ...snapshot, can_ask: true } }))
+  await page.route('**/api/investigations', (route) =>
+    route.fulfill({ status: 409, json: { error: 'Another investigation is running. Try again when it finishes.' } }))
+  await page.goto('/investigations')
+  await page.getByRole('button', { name: 'New investigation' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Ask Clanker-on-call' })
+  await dialog.getByLabel('What should it look into?').fill('Check DNS')
+  await dialog.getByRole('button', { name: 'Investigate' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText('Another investigation is running. Try again when it finishes.')
+  await expect(page).toHaveURL('/investigations')
+
+  await page.route('**/api/status', (route) => route.fulfill({ json: { ...snapshot, can_ask: false } }))
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Investigations', level: 1 })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'New investigation' })).toHaveCount(0)
+})

@@ -735,3 +735,21 @@ body:has(.maintenance-dialog[open]) {
   padding-left: 0.75rem;
   border-left: 3px solid rgba(127, 127, 127, 0.4);
 }
+
+.ask {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.ask > p {
+  margin: 0;
+}
+
+dialog .hint {
+  margin-top: 0.25rem;
+  font-size: 0.85em;
+  opacity: 0.75;
+}

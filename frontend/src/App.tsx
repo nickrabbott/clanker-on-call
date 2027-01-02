@@ -10,6 +10,7 @@ import { Services } from './components/Services'
 import { IncidentList, RunList } from './components/Common'
 import { IncidentPage } from './components/IncidentPage'
 import { InvestigationPage } from './components/InvestigationPage'
+import { AskInvestigation } from './components/AskInvestigation'
 import { useSnapshot, type Snapshot } from './useSnapshot'
 import { displayStatus, local } from './display'
 import './App.css'
@@ -85,6 +86,7 @@ function IndexPages({ data, error }: { data?: Snapshot; error: Error | null }) {
         element={
           <>
             <h1>Investigations</h1>
+            {data.can_ask && <AskInvestigation />}
             <RunList items={data.runs} />
           </>
         }

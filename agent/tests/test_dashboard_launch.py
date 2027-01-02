@@ -164,3 +164,56 @@ def test_no_notify_suppresses_configured_slack(server, monkeypatch):
     with patch("clanker_on_call.runtime.SlackWebhook") as webhook:
         asyncio.run(poll())
         webhook.assert_not_called()
+
+
+def test_free_form_investigations_from_the_dashboard(server, monkeypatch):
+    runtime, _ = server
+    runtime.daily, runtime.interval, runtime.auto = 1, 3600, False
+    model = ScriptedModel(
+        Turn((ToolCall("a", "get_export_status", {}),), 2, 3),
+        Turn(Outcome(StopReason.COMPLETED, Report(conclusion="Nothing is slow", confidence="low",
+                                                  narrative="DNS answers quickly.", remediation="- Capture a slow page.",
+                                                  evidence_ids=["a"])), 4, 5),
+    )
+    origin = "http://127.0.0.1:8080"
+    question = "Web pages feel slow to load on the LAN"
+
+    async def run():
+        transport = httpx2.ASGITransport(app=dashboard(runtime, local=True))
+        async with httpx2.AsyncClient(transport=transport, base_url=origin) as client:
+            assert (await client.get("/api/status")).json()["can_ask"] is True
+            payload = {"request_id": str(uuid4()), "question": question}
+            for headers in ({}, {"origin": "https://other.invalid"}):
+                assert (await client.post("/api/investigations", json=payload, headers=headers)).status_code == 403
+            client.headers["origin"] = origin
+            for bad in ({"request_id": str(uuid4()), "question": "?"}, {**payload, "guidance": "x"},
+                        {"request_id": str(uuid4()), "question": "x" * 1001}):
+                assert (await client.post("/api/investigations", json=bad)).status_code == 400
+            started = await client.post("/api/investigations", json=payload)
+            assert started.status_code == 202
+            saved = (await client.get("/api/investigations/" + started.json()["id"])).json()
+            assert saved["source"] == "manual" and saved["report"]["conclusion"] == "Nothing is slow"
+            assert saved["incident_id"] is None
+            context = model.requests[0][0]
+            assert json.loads(context.problem)["resource"] == "homelab"
+            assert question in context.problem and "coverage as unknown" not in context.instructions
+            over = await client.post("/api/investigations", json={"request_id": str(uuid4()), "question": question})
+            assert over.status_code == 429 and "daily" in over.json()["error"]
+
+    with patch("clanker_on_call.runtime.AsyncAnthropic"), patch(
+            "clanker_on_call.runtime.AnthropicModel", return_value=model):
+        asyncio.run(run())
+
+
+def test_remote_dashboards_cannot_ask_without_access(server):
+    runtime, _ = server
+    runtime.interval, runtime.auto = 3600, False
+
+    async def run():
+        transport = httpx2.ASGITransport(app=dashboard(runtime, local=False))
+        async with httpx2.AsyncClient(transport=transport, base_url="https://ops.example.org") as client:
+            assert (await client.get("/api/status")).json()["can_ask"] is False
+            response = await client.post("/api/investigations", json={"request_id": str(uuid4()), "question": "Check DNS"},
+                                         headers={"origin": "https://ops.example.org"})
+            assert response.status_code == 403
+    asyncio.run(run())
