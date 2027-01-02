@@ -14,7 +14,7 @@ from pydantic import PositiveInt, TypeAdapter
 from clanker_on_call.agent.loop import investigate
 from clanker_on_call.agent.models import StopReason
 from clanker_on_call.config import (
-    DEFAULT_DAILY_RUNS, Limits, SettingError, dashboard_url, get_setting,
+    DEFAULT_DAILY_RUNS, Limits, SettingError, dashboard_url, get_setting, homelab_context,
     investigation_tools, load_checks, load_jellyfin, load_truenas, load_schedule, model_provider, vm_scope,
 )
 from clanker_on_call.history import History
@@ -164,6 +164,9 @@ class Runtime:
 
         try:
             tools, policy = self.tools, GuideReads()
+            # Only automatic investigations of a monitored incident may receive an action tool. Manual
+            # investigations, launched by a person from the dashboard or the command line, always stay
+            # read-only, including once supervised actions arrive. test_manual_investigations_stay_read_only.
             if reserved and incident_id and incident.source == "monitor" and self.auto:
                 action = None
                 if self.allow_refresh and incident.resource == "jellyfin-guide":
@@ -185,10 +188,12 @@ class Runtime:
                     incident, model=adapter(client, model, secrets), registry=tools,
                     policy=policy, limits=self.limits, trace=trace, secrets=secrets,
                     guidance=redact(guidance[:1024], secrets) if incident.source == "manual" else "",
+                    # Read per run, so edits apply without a restart.
+                    homelab=redact(homelab_context()[0], secrets),
                 )
             report = outcome.report.model_dump() if outcome.report else None
             if report:
-                for field in ("summary", "hypothesis", "recommendation"):
+                for field in ("conclusion", "narrative", "remediation"):
                     if report[field]:
                         report[field] = redact(report[field], secrets)
             state = outcome.reason.value

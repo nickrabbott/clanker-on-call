@@ -6,7 +6,7 @@ from dataclasses import asdict
 from anthropic import AsyncAnthropic
 from pydantic import ValidationError
 
-from clanker_on_call.agent.models import Context, Outcome, Report, StopReason, Turn
+from clanker_on_call.agent.models import Context, Outcome, Report, StopReason, Turn, Rejection, rejection_reason
 from clanker_on_call.tools.sanitize import clean
 from clanker_on_call.tools.registry import ToolCall, ToolSpec
 
@@ -51,7 +51,9 @@ class AnthropicModel:
             elif len(calls) == 1:
                 try:
                     report = Report.model_validate(calls[0].arguments)
-                    decision = Outcome(StopReason.COMPLETED, report)
-                except ValidationError:
-                    pass
+                    decision = Outcome(StopReason.COMPLETED, report, calls[0].id)
+                except ValidationError as error:
+                    decision = Rejection((calls[0].id,), rejection_reason(error))
+            else:
+                decision = Rejection(tuple(c.id for c in calls), "Call submit_report alone, after the reads finish")
         return Turn(decision, reply.usage.input_tokens, reply.usage.output_tokens)

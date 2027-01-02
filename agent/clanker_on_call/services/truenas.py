@@ -8,11 +8,12 @@ import re
 import ssl
 from collections.abc import Callable
 from contextlib import closing
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
-from clanker_on_call.tools.sanitize import redact
+from clanker_on_call.services import truenas_reads
+from clanker_on_call.tools.sanitize import hide_secrets, redact
 
 
 class _App(BaseModel):
@@ -72,6 +73,38 @@ def _pool(row: dict) -> dict:
     return pool
 
 
+# Broad reads. The API key may be full admin, so this code is the only barrier: GET only, and only the
+# reviewed reads in truenas_reads.py. TrueNAS serves some actions as GET, so GET alone is not enough.
+READ_PATH = r"^[a-z0-9_]+(?:/[a-z0-9_.:@-]+){0,7}$"
+READ_FILTER = r"^[a-z0-9_.]{1,64}$"
+READ_LIMIT = 8 * 1024 * 1024
+_ID = "{id_}"
+
+
+
+def _endpoint(path: str) -> str:
+    """The OpenAPI path a concrete path calls: the segment after id/ becomes {id_}."""
+    parts = path.split("/")
+    return "/".join(_ID if index and parts[index - 1] == "id" else part for index, part in enumerate(parts))
+
+
+def refused_read(path: str) -> str | None:
+    if not re.fullmatch(READ_PATH, path) or ".." in path:
+        return "Path must be an API path such as pool, pool/dataset or system/info"
+    endpoint = _endpoint(path)
+    if endpoint in truenas_reads.CREDENTIALS:
+        return "Returns credentials and is never read"
+    if endpoint in truenas_reads.ACTIONS:
+        return "Changes state despite being a GET, so it is never called"
+    if endpoint not in truenas_reads.ALLOWED:
+        section = path.split("/", 1)[0]
+        nearby = sorted(p for p in truenas_reads.ALLOWED if p == section or p.startswith(section + "/"))
+        return ("Not a reviewed read. " + (f"Reads under {section}: {', '.join(nearby[:40])}" if nearby
+                                           else "Top-level reads include pool, disk, alert/list, app, vm, service, "
+                                                "interface, system/info, sharing/nfs and replication."))
+    return None
+
+
 class _PinMismatch(Exception):
     pass
 
@@ -106,6 +139,37 @@ class TrueNasClient:
         self.host, self.port = origin.hostname, origin.port
         self.pin = bytes.fromhex(fingerprint.replace(":", ""))
         self._key = key
+
+    def read(self, path: str, filters: dict | None = None) -> dict:
+        """GET one API path with optional equality filters. Returns parsed JSON with secret fields hidden."""
+        if reason := refused_read(path):
+            return {"error": reason, "code": "refused"}
+        filters = filters or {}
+        if len(filters) > 5 or not all(isinstance(k, str) and re.fullmatch(READ_FILTER, k) for k in filters) \
+                or not all(type(v) in (str, int, bool) for v in filters.values()):
+            return {"error": "Up to five filters of field name to text, number or flag", "code": "refused"}
+        query = urlencode({k: str(v).lower() if type(v) is bool else v for k, v in filters.items()})
+        target = "/api/v2.0/" + quote(path, safe="/._-") + (f"?{query}" if query else "")
+        try:
+            with closing(_PinnedConnection(self.host, self.port, self.pin)) as conn:
+                conn.request("GET", target, headers={"Authorization": f"Bearer {self._key}"})
+                with conn.getresponse() as response:
+                    body = response.read(READ_LIMIT + 1)
+                    if response.status != 200:
+                        detail = redact(body[:300].decode(errors="replace"), (self._key,))
+                        return {"error": f"TrueNAS HTTP {response.status}", "status_code": response.status,
+                                "detail": detail}
+            if len(body) > READ_LIMIT:
+                return {"error": "TrueNAS response over 8 MiB; add filters or read a narrower path"}
+            return {"data": hide_secrets(json.loads(body))}
+        except _PinMismatch:
+            return {"error": "TrueNAS certificate fingerprint mismatch", "code": "pin_mismatch"}
+        except TimeoutError:
+            return {"error": "TrueNAS request timed out", "code": "service_timeout_error"}
+        except (OSError, http.client.HTTPException) as error:
+            return {"error": f"TrueNAS connection failed: {type(error).__name__}", "code": "service_error"}
+        except ValueError:
+            return {"error": "TrueNAS returned invalid JSON", "code": "invalid_response"}
 
     def redeploy_jellyfin(self, ready: Callable[[], bool]) -> dict:
         """Submit exactly one app.redeploy job. No model-selected app or payload."""

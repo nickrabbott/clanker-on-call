@@ -59,7 +59,8 @@ def test_sdk_round_trip(jellyfin_tool, stale_guide):
         if len(requests) == 1:
             name, args = jellyfin_tool.spec.name, {}
         else:
-            name, args = "submit_report", {"summary": "Read health", "evidence_ids": ["tool-1"]}
+            name, args = "submit_report", {"conclusion": "Read health", "confidence": "high", "narrative": "Read health",
+                                           "remediation": "None needed.", "evidence_ids": ["tool-1"]}
         return httpx2.Response(200, json={
             "id": "msg", "type": "message", "role": "assistant", "model": "test",
             "content": [{"type": "tool_use", "id": f"tool-{len(requests)}", "name": name, "input": args}],
@@ -81,7 +82,8 @@ def test_sdk_round_trip(jellyfin_tool, stale_guide):
 
 def test_reject_invented_evidence(stale_guide):
     model = ScriptedModel(Turn(Outcome(StopReason.COMPLETED, Report(
-        summary="unverified", evidence_ids=["absent"])), 1, 2))
+        conclusion="unverified", confidence="low", narrative="unverified", remediation="none",
+        evidence_ids=["absent"])), 1, 2))
     result = asyncio.run(investigate(stale_guide, model=model, registry={}, policy=GuideReads(), limits=Limits()))
     assert result.reason == StopReason.INCONCLUSIVE
 
@@ -185,6 +187,8 @@ def test_real_catalog_uses_local_guide_and_no_writes(monkeypatch, tmp_path):
                         "HDHOMERUN_IP": "192.0.2.1",
                         "NPM_IP": "192.0.2.5", "NPM_TLS_SERVER_NAME": "proxy.invalid",
                         "GRAFANA_URL": "http://192.0.2.7:3000", "LOKI_URL": "http://192.0.2.7:3100",
+                        "PROMETHEUS_URL": "http://192.0.2.7:30104", "GRAFANA_TOKEN": "glsa_fake", "NPM_EMAIL": "agent@example.invalid",
+                        "NPM_PASSWORD": "fake",
                         "CLOUDFLARE_ACCOUNT_ID": "0" * 32, "CLOUDFLARE_TUNNEL_ID": "00000000-0000-0000-0000-000000000000",
                         "CLOUDFLARE_API_TOKEN": "fake",
                         "PIHOLE_IP": "192.0.2.53", "PIHOLE_API_VERSION": "5", "UBUNTU_HOST_METRICS": "true", "CALIBRE_WEB_URL": "http://192.0.2.9:8083",

@@ -90,7 +90,7 @@ def test_chatgpt_automation_opt_in(monkeypatch):
 
 @pytest.mark.parametrize("mode,expected", [
     ("normal", StopReason.COMPLETED), ("over", StopReason.BUDGET_EXHAUSTED),
-    ("partial", StopReason.ERROR), ("fake_id", StopReason.INCONCLUSIVE),
+    ("partial", StopReason.ERROR), ("fake_id", StopReason.INCONCLUSIVE), ("corrected", StopReason.COMPLETED),
 ])
 def test_investigation(mode, expected):
     name = "get_jellyfin_health"
@@ -100,11 +100,13 @@ def test_investigation(mode, expected):
     def server(request):
         body = json.loads(request.content)
         requests.append(body)
-        report = len(requests) == 2
-        args = dict(summary="ok", evidence_ids=["fake" if mode == "fake_id" else "check"]) if report else {}
-        call = dict(type="function_call", name="submit_report" if report else name,
-                    namespace="clanker", call_id="finish" if report else "check", arguments=json.dumps(args))
-        usage = dict(input_tokens=10, output_tokens=5000 if mode == "over" else 10)
+        report = len(requests) >= 2
+        invented = mode == "fake_id" or (mode == "corrected" and len(requests) == 2)
+        args = dict(conclusion="ok", confidence="High", narrative="ok", remediation="None needed.",
+                    evidence_ids=["fake" if invented else "check"]) if report else {}
+        call = dict(type="function_call", name="submit_report" if report else name, namespace="clanker",
+                    call_id=f"finish-{len(requests)}" if report else "check", arguments=json.dumps(args))
+        usage = dict(input_tokens=10, output_tokens=10000 if mode == "over" else 10)
         event = dict(type="response.completed", response=dict(output=[call], usage=usage))
         data = "" if mode == "partial" else "data: " + json.dumps(event) + "\n\n"
         return httpx.Response(200, text=data)
@@ -124,6 +126,11 @@ def test_investigation(mode, expected):
         result = requests[1]["input"][-1]
         assert result["call_id"] == "check"
         assert "healthy" in result["output"]
+    if mode in {"fake_id", "corrected"}:
+        # The rejected report is answered with the reason, so the model can fix it.
+        answer = requests[2]["input"][-1]
+        assert answer["call_id"] == "finish-2" and "Report rejected: evidence_ids not among" in answer["output"]
+        assert len(requests) == (4 if mode == "fake_id" else 3)
 
 
 def test_model_picker(private, monkeypatch, capsys):

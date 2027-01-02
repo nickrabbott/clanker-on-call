@@ -1,4 +1,5 @@
 import asyncio
+import json
 import socket
 import threading
 import time
@@ -114,10 +115,18 @@ def test_over_http(system):
                         await session.initialize()
                         tools = await session.list_tools()
                         result = await session.call_tool("tvguide_rerun_export", {})
+                        # The agent parses a reader's reply as one JSON object in text or structured content.
+                        info = await session.call_tool("file_info", {"path": "/"})
+                        payload = info.structured_content or json.loads(info.content[0].text)
+                        assert not info.is_error and payload["exists"] is True and payload["type"] == "directory"
                         return {t.name for t in tools.tools}, result.content[0].text
 
         names, text = asyncio.run(call())
-        assert names == {"tvguide_export_status", "tvguide_export_logs", "tvguide_rerun_export", "host_status"}
+        # An exact list, so a new tool is always a reviewed change.
+        assert names == {"tvguide_export_status", "tvguide_export_logs", "tvguide_rerun_export", "host_status",
+                         "journal", "journal_span", "list_units", "unit_details", "read_file", "file_info",
+                         "list_dir", "disk_usage", "packages", "package_owner", "processes", "resources",
+                         "network", "connections", "mounts", "resolve"}
         assert text == "Export started."
     finally:
         web.should_exit = True
@@ -148,6 +157,7 @@ def host(tmp_path, monkeypatch):
     (tmp_path / "loadavg").write_text("0.50 0.75 1.00 2/300 4000\n")
     monkeypatch.setattr(server, "PROC", tmp_path)
     monkeypatch.setattr(server, "REBOOT_FLAG", tmp_path / "reboot-required")
+    monkeypatch.setattr(server, "REVISION_FILE", tmp_path / "revision")
     monkeypatch.setattr(server, "HOST_DISKS", ("/", "/mnt/xmltv", "/srv/data", "/missing"))
     monkeypatch.setattr(server.os, "cpu_count", lambda: 4)
     statted = []
@@ -181,6 +191,18 @@ def test_host_status_reads_fixed_sources(host):
     assert statted == ["/", "/srv/data"]
     assert status["system_state"] == "degraded" and status["failed_units"] == 1
     assert status["reboot_required"] is False and status["time_synchronized"] is True
+    assert status["revision"] is None
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("d1d52be0a1b2\n", "d1d52be0a1b2"), ("d1d52be0a1b2-dirty\n", "d1d52be0a1b2-dirty"),
+    ("0123456789abcdef0123456789abcdef01234567\n", "0123456789abcdef0123456789abcdef01234567"),
+    ("unknown (installed outside a Git checkout)\n", "unknown (installed outside a Git checkout)"),
+    ("not a revision\n", None),
+])
+def test_host_status_reports_the_installed_revision(host, tmp_path, text, expected):
+    (tmp_path / "revision").write_text(text)
+    assert server.host_status()["revision"] == expected
 
 
 def test_host_status_keeps_unknowns_null(host, tmp_path):

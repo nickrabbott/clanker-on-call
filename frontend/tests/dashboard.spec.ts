@@ -199,7 +199,7 @@ test('list routes show linked records and work after reload', async ({ page }) =
     await page.reload()
     await expect(page.getByRole('heading', { name: label, level: 1 })).toBeVisible()
   }
-  await page.locator('a.record').click()
+  await page.locator('a.run').click()
   await expect(page).toHaveURL(runPath)
 })
 
@@ -622,4 +622,116 @@ test('Jellyfin review leaves the grid in place and dismisses without a decision'
   await modal.getByRole('button', { name: 'Close' }).click()
   await expect(modal).toBeHidden()
   expect(calls).toEqual(['preview', 'preview'])
+})
+
+test('narrative reports render a safe subset of Markdown', async ({ page }) => {
+  let alerted = false
+  page.on('dialog', async (dialog) => {
+    alerted = true
+    await dialog.dismiss()
+  })
+  const narrative = [
+    '## Incident account',
+    '',
+    'At 01:10 the export ran `run.sh` and **succeeded**.',
+    '',
+    '- First finding',
+    '- Second finding',
+    '',
+    '<img src=x onerror=alert(1)><script>alert(2)</script>',
+    '',
+    'See [the log](https://example.invalid/phish) for details.',
+  ].join('\n')
+  await page.route('**/api' + runPath, (route) =>
+    route.fulfill({
+      json: {
+        ...run,
+        report: {
+          conclusion: 'The export is healthy.',
+          confidence: 'medium',
+          narrative,
+          remediation: '1. Check the file.\n2. Recheck after the next run.',
+          evidence_ids: ['call-1'],
+        },
+      },
+    }),
+  )
+  await page.goto(runPath)
+  const report = page.locator('.report')
+  // The model's heading sits below the page's own section heading.
+  await expect(report.getByRole('heading', { name: 'Incident account', level: 3 })).toBeVisible()
+  await expect(report.locator('code', { hasText: 'run.sh' })).toBeVisible()
+  await expect(report.locator('strong', { hasText: 'succeeded' })).toBeVisible()
+  await expect(report.locator('ul > li')).toHaveCount(2)
+  await expect(report.locator('ol > li')).toHaveCount(2)
+  await expect(report.locator('ol')).toHaveCSS('list-style-type', 'decimal')
+  await expect(report.locator('ul')).toHaveCSS('list-style-type', 'disc')
+  // No raw HTML, no images and no clickable links from model output.
+  await expect(report.locator('img, script')).toHaveCount(0)
+  await expect(report.locator('a')).toHaveCount(0)
+  await expect(report.getByText('the log')).toBeVisible()
+  expect(alerted).toBe(false)
+})
+
+test('the investigations page launches a read-only investigation from the composer', async ({ page }) => {
+  let posted: { question?: string; request_id?: string } = {}
+  await page.route('**/api/status', (route) => route.fulfill({ json: { ...snapshot, can_ask: true } }))
+  await page.route('**/api/investigations', async (route) => {
+    posted = route.request().postDataJSON()
+    return route.fulfill({ status: 202, json: { id: runId } })
+  })
+  await page.goto('/investigations')
+  const box = page.getByRole('textbox', { name: 'What would you like Clanker to investigate?' })
+  const launch = page.getByRole('button', { name: 'Launch investigation' })
+  await expect(page.getByText('Read-only')).toBeVisible()
+  await expect(launch).toBeDisabled()
+  // A preset fills the box and never launches by itself.
+  await page.getByRole('button', { name: 'Check storage health' }).click()
+  await expect(box).toHaveValue(/^Check storage health: pools, disks/)
+  expect(posted).toEqual({})
+  await box.fill('Web pages feel slow to load on the LAN')
+  await launch.click()
+  await expect(page).toHaveURL(runPath)
+  expect(posted.question).toBe('Web pages feel slow to load on the LAN')
+  expect(posted.request_id).toMatch(/^[0-9a-f-]{36}$/)
+})
+
+test('launch refusals show under the box and the composer hides without launch access', async ({ page }) => {
+  await page.route('**/api/status', (route) => route.fulfill({ json: { ...snapshot, can_ask: true } }))
+  await page.route('**/api/investigations', (route) =>
+    route.fulfill({ status: 409, json: { error: 'Another investigation is running. Try again when it finishes.' } }))
+  await page.goto('/investigations')
+  await page.getByRole('textbox', { name: 'What would you like Clanker to investigate?' }).fill('Check DNS')
+  await page.getByRole('button', { name: 'Launch investigation' }).click()
+  await expect(page.getByRole('alert')).toHaveText('Another investigation is running. Try again when it finishes.')
+  await expect(page).toHaveURL('/investigations')
+
+  await page.route('**/api/status', (route) => route.fulfill({ json: { ...snapshot, can_ask: false } }))
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Recent investigations' })).toBeVisible()
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+})
+
+test('tabs separate manual and incident-driven investigations and survive reload', async ({ page }) => {
+  const monitored = { ...run, id: '33333333-3333-4333-8333-333333333333', source: 'monitor', state: 'running',
+    incident_check: 'ubuntu-host', summary: 'Investigate ubuntu-host' }
+  const asked = { ...run, id: '44444444-4444-4444-8444-444444444444', source: 'manual', incident_id: null,
+    incident_check: null, summary: 'Web pages feel slow to load on the LAN', at: now - 28 * 60 }
+  await page.route('**/api/status', (route) => route.fulfill({ json: { ...snapshot, runs: [asked, monitored] } }))
+  await page.goto('/investigations')
+  const rows = page.locator('a.run')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText('Web pages feel slow to load on the LAN')
+  await expect(rows.first()).toContainText('Manual')
+  await expect(rows.first()).toContainText('28 minutes ago')
+  await expect(rows.nth(1)).toContainText('Incident-driven')
+  await expect(rows.nth(1).locator('.run-status')).toHaveText('Investigating')
+  await page.getByRole('tab', { name: 'Incident-driven' }).click()
+  await expect(rows).toHaveCount(1)
+  await page.reload()
+  await expect(page.getByRole('tab', { name: 'Incident-driven' })).toHaveAttribute('aria-selected', 'true')
+  await expect(rows).toHaveCount(1)
+  await page.getByRole('tab', { name: 'Manual' }).click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('Web pages feel slow')
 })

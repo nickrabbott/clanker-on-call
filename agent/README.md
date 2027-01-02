@@ -120,7 +120,79 @@ credentials. Grafana's `/api/health` passes when its database is `ok`, and a
 a 503 fails without forwarding Loki's reason text. Other HTTP errors,
 timeouts and unrecognized responses yield UNKNOWN. HTTPS origins are verified
 against the system trust store. These checks do not test dashboards, data
-sources, alerting or whether log shippers are sending data.
+sources or alerting.
+
+Shippers fail silently: logs and metrics just stop, which looks like a quiet
+system. With Loki set, `logs-fresh` fails when a log job seen in the last day
+has sent nothing for an hour. With `services.prometheus.url` set, `prometheus`
+checks `/-/ready`, and `metrics-fresh` fails when a host that sent metrics in
+the last hour has sent none for five minutes, or no host reports at all.
+
+With `services.loki.url` set, investigations can also read Loki's logs.
+`loki_labels` lists the labels and values of the streams Loki received, so the
+model learns which hosts and files ship logs. `loki_query` runs any LogQL log
+or metric query over at most 30 days and returns lines in chronological order
+with their stream labels. Both use Loki's read API only. Results are bounded,
+shortened to the newest lines when large, and secret-looking values are
+redacted. Whatever Promtail ships becomes visible without code changes.
+
+With `clanker.context_dir` set, every Markdown file in that directory is sent
+with each investigation, `homelab.md` first and the rest in name order, up to 24 KiB: who operates the
+homelab, what runs where, what depends on what, where logs and metrics live and
+what is intended. The files are read per run, so edits apply without a restart.
+Without the setting or the files, investigations run as before; doctor reports
+what it found.
+
+With `services.prometheus.url` set, investigations can read metric history.
+`prometheus_metrics` lists metric names matching a search, with type and help,
+and the labels that tell series apart. `prometheus_query` runs any PromQL
+expression, as an instant query or over a range of at most 30 days at a step
+that keeps each series to at most 1,000 points. Both use Prometheus's GET query
+API only; keep its admin API disabled. Whatever the exporters send becomes
+visible without code changes.
+
+With TrueNAS configured, `truenas_get` reads the TrueNAS REST API with GET:
+pools, datasets, disks, alerts, apps, VMs, services, network, shares,
+snapshots, replication, SMART results and jobs. TrueNAS serves some actions as
+GET, such as a boot pool scrub, so GET alone does not make a read. Only the
+reviewed reads in `services/truenas_reads.py` are allowed, built from the
+OpenAPI description TrueNAS serves at `/api/v2.0`; actions and endpoints that
+return credentials are refused before anything is sent. Secret-named fields
+are redacted, ZFS properties are reduced to their values, and the model can
+page lists and choose fields.
+
+`jellyfin_get` reads the Jellyfin API the same way: server info, log files
+(their last matching lines), the activity log, scheduled tasks, sessions,
+devices, users, libraries, live TV and plugins. Only the reviewed reads in
+`services/jellyfin_reads.py` are allowed, built from the OpenAPI description
+Jellyfin serves at `/api-docs/openapi.json`, and each accepts only the query
+parameters that description declares. Endpoints that act, broadcast on the
+network or call third parties, return API keys, or stream media are refused.
+
+With `services.grafana.token` set to a Viewer service account token,
+`grafana_get` reads what Grafana knows about monitoring: alert rules and their
+state, firing alerts and silences, contact points, notification policies, data
+sources and their health, dashboards and annotations. Its reviewed reads in
+`services/grafana_reads.py` come from the description Grafana serves at
+`/public/api-merged.json`, plus the alert state reads that description leaves
+out. Endpoints that act, proxy to data sources or return credentials are
+refused, and `decrypt` is never accepted.
+
+With `services.npm.email` and `password` set for a user whose permissions are
+all View, with item visibility set to all items, `npm_get` reads Nginx Proxy Manager: proxy, redirection and 404
+hosts, streams, certificates, access lists, settings, the audit log, host
+statistics. NPM serves `/logs` and `/audit-log` only to admins, so a View-only
+user reads NPM's logs from Loki instead. It logs in with a fixed request,
+then makes only the reviewed GETs in `services/npm_reads.py`, built from the
+description NPM serves at `/api/schema`. Certificate downloads and tokens are
+refused; DNS provider credentials and access list passwords are redacted.
+
+With `services.pihole.api_version = 5`, `pihole_get` reads Pi-hole's totals,
+queries over time, top domains and clients, upstream servers, cache, domain
+lists and individual queries, decoded into words. Pi-hole v5 takes actions such
+as disabling blocking as GET parameters, unauthenticated when no web password
+is set, so the reader builds every query string itself from fixed read commands
+and typed options.
 
 ```bash
 ./dev tools list
@@ -702,12 +774,12 @@ version control.
 
 | Key | Default |
 | --- | ---: |
-| `limits.max_turns` | 8 |
-| `limits.max_calls` | 16 |
-| `limits.deadline_seconds` | 120 |
-| `limits.tool_timeout_seconds` | 15 |
-| `limits.max_result_bytes` | 16384 |
-| `limits.max_output_tokens` | 2048 per turn |
+| `limits.max_turns` | 20 |
+| `limits.max_calls` | 60 |
+| `limits.deadline_seconds` | 600 |
+| `limits.tool_timeout_seconds` | 30 |
+| `limits.max_result_bytes` | 32768 |
+| `limits.max_output_tokens` | 8192 per turn |
 
 ### Converting env files
 

@@ -13,7 +13,8 @@ const groups = [
   { id: 'hdhomerun', title: 'HDHomeRun', checks: ['hdhomerun'] },
   { id: 'npm', title: 'Nginx Proxy Manager', checks: ['npm-proxy', 'npm-admin'] },
   { id: 'grafana', title: 'Grafana', checks: ['grafana'] },
-  { id: 'loki', title: 'Loki', checks: ['loki'] },
+  { id: 'loki', title: 'Loki', checks: ['loki', 'logs-fresh'] },
+  { id: 'prometheus', title: 'Prometheus', checks: ['prometheus', 'metrics-fresh'] },
   { id: 'cloudflared', title: 'Cloudflare Tunnel', checks: ['cloudflared'] },
   { id: 'calibre', title: 'Calibre-Web', checks: ['calibre-web'] },
   { id: 'pihole', title: 'Pi-hole', checks: ['pihole', 'pihole-blocking'] },
@@ -35,6 +36,9 @@ const labels = new Map([
   ['npm-admin', 'Admin API'],
   ['grafana', 'API health'],
   ['loki', 'Readiness'],
+  ['logs-fresh', 'Logs arriving'],
+  ['prometheus', 'Readiness'],
+  ['metrics-fresh', 'Metrics arriving'],
   ['cloudflared', 'Edge connections'],
   ['calibre-web', 'Reachability'],
   ['pihole', 'DNS resolution'],
@@ -63,7 +67,7 @@ export function groupChecks(cards: Service[]) {
   return result
 }
 
-const availability = new Set(['jellyfin', 'truenas', 'hdhomerun', 'npm-proxy', 'grafana', 'loki', 'cloudflared', 'calibre-web', 'pihole'])
+const availability = new Set(['jellyfin', 'truenas', 'hdhomerun', 'npm-proxy', 'grafana', 'loki', 'prometheus', 'cloudflared', 'calibre-web', 'pihole'])
 
 export function serviceStatus(checks: Service[], now: number) {
   const failed = checks.filter((check) => displayStatus(check, now) === 'failing')

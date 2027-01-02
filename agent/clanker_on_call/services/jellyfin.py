@@ -11,8 +11,21 @@ from urllib.error import HTTPError
 
 import httpx2 as httpx
 
+from clanker_on_call.services import jellyfin_reads
 from clanker_on_call.services.errors import ServiceError
 from clanker_on_call.services.http import open_response
+from clanker_on_call.services.reviewed import ReviewedReads
+from clanker_on_call.tools.sanitize import hide_secrets, redact
+
+# Broad reads. GET only, and only the reviewed reads and query parameters in jellyfin_reads.py.
+READ_LIMIT = 8 * 1024 * 1024
+LOG_LIMIT = 64 * 1024 * 1024
+JELLYFIN_READS = ReviewedReads(
+    jellyfin_reads.ALLOWED, jellyfin_reads.ACTIONS, jellyfin_reads.CREDENTIALS, jellyfin_reads.MEDIA,
+    "/System/Info, /System/Logs, /System/ActivityLog/Entries, /ScheduledTasks, /Sessions, "
+    "/Library/VirtualFolders, /LiveTv/Info, /LiveTv/Timers, /Plugins and /Items")
+read_template = JELLYFIN_READS.template
+refused_read = JELLYFIN_READS.refusal
 
 
 def _health_body(response) -> dict:
@@ -37,6 +50,39 @@ class JellyfinClient:
     @property
     def auth_headers(self):
         return {"Authorization": f'MediaBrowser Token="{self.api_key}"'}
+
+    def read(self, path: str, params: dict, lines: int = 200, grep: str = "") -> dict:
+        """GET one reviewed API path. JSON comes back with secret fields hidden; text as its last matching lines."""
+        if reason := refused_read(path, params):
+            return {"error": reason, "code": "refused"}
+        query = urllib.parse.urlencode({k: str(v).lower() if type(v) is bool else v for k, v in params.items()})
+        url = self.jellyfin_url + urllib.parse.quote(path, safe="/:@,'()&!+") + (f"?{query}" if query else "")
+        request = urllib.request.Request(url, headers=self.auth_headers)
+        with open_response(request, "Jellyfin", error_details=self._error_details) as response:
+            kind = response.headers.get("Content-Type") or ""
+            if "json" in kind:
+                body = response.read(READ_LIMIT + 1)
+                if len(body) > READ_LIMIT:
+                    return {"error": "Jellyfin response over 8 MiB; add parameters such as limit or a narrower path"}
+                return {"data": hide_secrets(json.loads(body))}
+            if not kind.startswith("text/"):
+                return {"error": f"Jellyfin returned {kind or 'unknown content'}, not text"}
+            pattern = re.compile(grep) if grep else None
+            kept, total, matched, read = [], 0, 0, 0
+            for raw in response:
+                read += len(raw)
+                if read > LOG_LIMIT:
+                    break
+                total += 1
+                text = raw.decode("utf-8", "replace").rstrip("\r\n")
+                if pattern and not pattern.search(text):
+                    continue
+                matched += 1
+                kept.append(redact(text[:2000], (self.api_key,)))
+                if len(kept) > lines:
+                    kept.pop(0)
+            return {"data": {"lines": kept, "total_lines": total, "matched_lines": matched,
+                             "complete": read <= LOG_LIMIT}}
 
     def _error_details(self, error: HTTPError) -> dict:
         details = {}

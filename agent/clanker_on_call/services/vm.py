@@ -3,6 +3,7 @@
 import asyncio
 import json
 import math
+import re
 
 import httpx2
 from mcp import ClientSession, types
@@ -11,6 +12,10 @@ from mcp.client.streamable_http import streamable_http_client
 
 class McpReadError(RuntimeError):
     """Safe diagnostics for the transport boundary."""
+
+
+class McpToolError(RuntimeError):
+    """The server refused a reader request. Its message names the input, never file contents."""
 
 
 def _transport_error(error: Exception) -> McpReadError:
@@ -87,7 +92,41 @@ def parse_host(data) -> dict:
         "failed_units": failed,
         "reboot_required": data["reboot_required"],
         "time_synchronized": _optional(data.get("time_synchronized"), (bool,)),
+        "revision": _revision(data.get("revision")),
     }
+
+
+def _revision(value):
+    # Older servers send none. Anything unexpected is dropped rather than failing the health read.
+    if isinstance(value, str) and REVISION.fullmatch(value):
+        return value
+    return None
+
+
+REVISION = re.compile(r"^[0-9a-f]{7,40}(-dirty)?$|^unknown \(installed outside a Git checkout\)$")
+
+# Broad read-only diagnostics that take validated arguments. See ubuntu-mcp/readers.py.
+READERS = frozenset({"journal", "journal_span", "list_units", "unit_details", "read_file", "file_info",
+                     "list_dir", "disk_usage", "packages", "package_owner", "processes", "resources",
+                     "network", "connections", "mounts", "resolve"})
+
+
+def reader_payload(result) -> dict:
+    """A reader's dict, sent as structured content or as one JSON text part depending on the SDK version."""
+    if not isinstance(result, types.CallToolResult):
+        raise RuntimeError("Unexpected MCP response")
+    texts = [part.text for part in result.content if isinstance(part, types.TextContent)]
+    if result.is_error:
+        raise McpToolError(" ".join(texts) or "Reader refused the request")
+    payload = result.structured_content
+    if payload is None and len(texts) == 1:
+        try:
+            payload = json.loads(texts[0])
+        except ValueError:
+            raise RuntimeError("Unexpected MCP response") from None
+    if not isinstance(payload, dict):
+        raise RuntimeError("Unexpected MCP response")
+    return payload
 
 
 class UbuntuMcpClient:
@@ -103,6 +142,28 @@ class UbuntuMcpClient:
         except Exception as error:
             raise _transport_error(error) from error
 
+    async def investigate(self, name: str, arguments: dict) -> dict:
+        """Call one broad reader. Returns its result, or {"error": ...} when the server refuses the request."""
+        if name not in READERS:
+            raise PermissionError("Not a diagnostic reader")
+        try:
+            return await self._call(name, arguments, timeout=28)
+        except McpToolError as error:
+            return {"error": str(error).replace(self.token, "<redacted>")[:500]}
+        except Exception as error:
+            raise _transport_error(error) from error
+
+    async def _call(self, name: str, arguments: dict, timeout: float) -> dict:
+        headers = {"Authorization": f"Bearer {self.token}"}
+        async with asyncio.timeout(timeout):
+            # httpx stops reading after 5 seconds by default. Journal reads over a large journal take longer.
+            async with httpx2.AsyncClient(headers=headers, trust_env=False, timeout=timeout) as http:
+                async with streamable_http_client(self.url, http_client=http) as streams:
+                    async with ClientSession(*streams) as session:
+                        await session.initialize()
+                        result = await session.call_tool(name, arguments)
+        return reader_payload(result)
+
     def check_connection(self) -> None:
         """Complete an authenticated MCP handshake without invoking an export tool."""
         try:
@@ -113,7 +174,7 @@ class UbuntuMcpClient:
     async def _request(self, name: str | None) -> str:
         headers = {"Authorization": f"Bearer {self.token}"}
         async with asyncio.timeout(20):
-            async with httpx2.AsyncClient(headers=headers, trust_env=False) as http:
+            async with httpx2.AsyncClient(headers=headers, trust_env=False, timeout=20) as http:
                 async with streamable_http_client(self.url, http_client=http) as streams:
                     async with ClientSession(*streams) as session:
                         await session.initialize()

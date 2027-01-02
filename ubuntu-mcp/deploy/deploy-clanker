@@ -38,8 +38,8 @@ if [[ $target == mcp || $target == both ]]; then
         echo "No recorded MCP settings. Run install.sh once by hand with a settings file." >&2
         exit 1
     }
-    extract mcp install.sh server.py requirements.txt \
-        deploy/clanker-on-call-mcp.service deploy/clanker-on-call-mcp.sudoers deploy/run.sh \
+    extract mcp install.sh server.py readers.py requirements.txt \
+        deploy/clanker-on-call-mcp.service deploy/clanker-on-call-mcp.sudoers deploy/clanker-du deploy/run.sh \
         deploy/tvguide-override.conf
     # The service account must read its own Python environment, so use the usual umask here.
     (cd mcp && umask 022 && "${clean[@]}" /bin/bash ./install.sh)
@@ -51,7 +51,7 @@ if [[ $target == mcp || $target == both ]]; then
 fi
 
 if [[ $target == maintenance || $target == both ]]; then
-    extract maintenance install-maintenance.sh maintenance_server.py server.py requirements.txt \
+    extract maintenance install-maintenance.sh maintenance_server.py server.py readers.py requirements.txt \
         deploy/maintenance_helper.py deploy/clanker-maintenance.service deploy/clanker-maintenance.sudoers
     (cd maintenance && "${clean[@]}" /bin/bash ./install-maintenance.sh)
     systemctl is-active --quiet clanker-maintenance || { echo "clanker-maintenance is not running." >&2; exit 1; }

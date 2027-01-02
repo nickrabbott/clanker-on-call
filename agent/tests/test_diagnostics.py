@@ -110,6 +110,14 @@ def test_complete_preflight_with_optional_checks_disabled(tmp_path, monkeypatch,
                            "result":"success", "last_finished":"today", "exit_code":0})
 
     monkeypatch.setattr(UbuntuMcpClient, "read", read)
+
+    probed = {}
+
+    async def investigate(self, name, arguments):
+        probed[name] = arguments
+        return {"entries": [], "count": 0}
+
+    monkeypatch.setattr(UbuntuMcpClient, "investigate", investigate)
     monkeypatch.setattr(JellyfinClient, "probe_health", lambda self: {"healthy": True, "status_code": 200})
     monkeypatch.setattr(JellyfinClient, "guide_ends", lambda self, channels: {"12": end})
     async def playback(self):
@@ -124,9 +132,12 @@ def test_complete_preflight_with_optional_checks_disabled(tmp_path, monkeypatch,
     monkeypatch.setattr(JellyfinClient, "refresh_task", lambda self: {"State": "Idle"})
     assert cli(["doctor"]) == 0
     text = capsys.readouterr().out
-    assert text.count("OK  ") == 8
-    assert text.count("SKIP") == 2
+    # Nine Ubuntu readers answer without arguments. Seven need arguments, so doctor skips them.
+    assert text.count("OK  ") == 17
+    assert text.count("SKIP") == 10
     assert "FAIL" not in text
+    # A reachability probe, not a scan of the whole disk.
+    assert probed["disk_usage"]["path"] == "/etc" and probed["disk_usage"]["depth"] == 0
 
 
 def test_stale_mac_file_excluded(monkeypatch, capsys, tmp_path):
@@ -156,9 +167,23 @@ def test_operator_guidance_and_alert_are_separate():
     from clanker_on_call.incidents.models import Incident
 
     for source in ("manual", "monitor"):
-        incident = Incident(source, "tv-guide", "untrusted message")
+        incident = Incident(source, "jellyfin-guide", "untrusted message")
         context = build_context(incident, (), guidance="focus on schedule", xmltv_available=False)
         assert "untrusted message" in context.problem
         assert "untrusted message" not in context.instructions
         assert ("focus on schedule" in context.instructions) == (source == "manual")
         assert "coverage as unknown" in context.instructions
+
+
+def test_the_xmltv_note_appears_only_for_guide_incidents():
+    from clanker_on_call.agent.context import build_context
+    from clanker_on_call.incidents.models import Incident
+
+    def note(resource, summary):
+        return "coverage as unknown" in build_context(Incident("manual", resource, summary), (),
+                                                      xmltv_available=False).instructions
+
+    assert note("xmltv-file", "Coverage below target")
+    assert note("homelab", "Live TV guide looks shorter than usual in Jellyfin")
+    assert not note("homelab", "Web pages feel slow to load on the LAN")
+    assert not note("pihole", "DNS failing")

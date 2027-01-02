@@ -6,8 +6,8 @@ After=network-online.target
 [Service]
 User=clanker-on-call-mcp
 Group=clanker-on-call-mcp
-# Lets the server read the export's journal.
-SupplementaryGroups=systemd-journal
+# systemd-journal reads the whole journal. adm reads the system logs in /var/log.
+SupplementaryGroups=systemd-journal adm
 EnvironmentFile=/etc/clanker-on-call-mcp/env
 Environment=MCP_TOKEN_FILE=/etc/clanker-on-call-mcp/token
 ExecStart=/opt/clanker-on-call-mcp/venv/bin/python /opt/clanker-on-call-mcp/server.py

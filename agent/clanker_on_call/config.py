@@ -10,16 +10,16 @@ from pydantic import BaseModel, ConfigDict, PositiveInt
 
 from clanker_on_call.monitoring.checks.export import ExportCheck
 from clanker_on_call.monitoring.checks.guide import GuideCheck
-from clanker_on_call.monitoring.checks.health import CalibreWebProbe, CloudflaredProbe, GrafanaProbe, HdHomerunProbe, JellyfinProbe, LokiProbe, NpmAdminProbe, PiholeBlockingProbe, PiholeDnsProbe, NpmProxyProbe, TrueNasPoolsProbe, TrueNasProbe, UbuntuHostProbe, UbuntuMcpProbe, TrueNasVmsProbe
+from clanker_on_call.monitoring.checks.health import CalibreWebProbe, CloudflaredProbe, GrafanaProbe, HdHomerunProbe, JellyfinProbe, LogsFreshProbe, LokiProbe, MetricsFreshProbe, PrometheusProbe, NpmAdminProbe, PiholeBlockingProbe, PiholeDnsProbe, NpmProxyProbe, TrueNasPoolsProbe, TrueNasProbe, UbuntuHostProbe, UbuntuMcpProbe, TrueNasVmsProbe
 from clanker_on_call.monitoring.checks.runner import Check
 from clanker_on_call.monitoring.scheduler import Schedule
 from clanker_on_call.settings_file import SettingsFileError, describe, file_reason, file_settings
 from clanker_on_call.services.hdhomerun import HdHomerunClient
 from clanker_on_call.services.jellyfin import JellyfinClient, JellyfinExternal
-from clanker_on_call.services.nginx import NpmClient
+from clanker_on_call.services.nginx import NpmClient, NpmReader
 from clanker_on_call.services.calibre import CalibreWebClient
 from clanker_on_call.services.cloudflared import CloudflareTunnelClient
-from clanker_on_call.services.observability import GrafanaClient, LokiClient
+from clanker_on_call.services.observability import GrafanaClient, GrafanaReader, LokiClient, LokiReader, PrometheusReader
 from clanker_on_call.services.pihole import PiholeApi, PiholeDns
 from clanker_on_call.services.truenas import TrueNasClient
 from clanker_on_call.tools import truenas
@@ -27,6 +27,8 @@ from clanker_on_call.services.vm import UbuntuMcpClient
 from clanker_on_call.services.xmltv import XMLTVFile
 from clanker_on_call.tools.hdhomerun import HdHomerunHealthTool
 from clanker_on_call.tools.jellyfin import (
+    JELLYFIN_GET,
+    JellyfinGetTool,
     JellyfinGuideCoverageTool,
     JellyfinExternalHealthTool,
     JellyfinHealthTool,
@@ -34,18 +36,19 @@ from clanker_on_call.tools.jellyfin import (
     JellyfinRecordingsTool,
     JellyfinRefreshStatusTool,
 )
-from clanker_on_call.tools.nginx import NpmAdminHealthTool, NpmProxyHealthTool
+from clanker_on_call.tools.nginx import NpmAdminHealthTool, NpmGetTool, NpmProxyHealthTool
 from clanker_on_call.tools.homelab import CalibreWebHealthTool, CloudflaredReadyTool
-from clanker_on_call.tools.observability import GrafanaHealthTool, LokiReadyTool
-from clanker_on_call.tools.pihole import PiholeDnsTool, PiholeStatsTool
+from clanker_on_call.tools.observability import GrafanaGetTool, GrafanaHealthTool, LokiLabelsTool, LokiQueryTool, LokiReadyTool, PrometheusMetricsTool, PrometheusQueryTool
+from clanker_on_call.tools.pihole import PiholeDnsTool, PiholeStatsTool, PiholeReadTool
 from clanker_on_call.tools.registry import Registry, Tool, ToolSpec
+from clanker_on_call.tools.ubuntu import READERS as UBUNTU_READERS, UbuntuReader
 from clanker_on_call.tools.xmltv import ExportLogsTool, UbuntuHostTool, XmltvCoverageTool, XmltvStatus
 
 
 DEFAULT_DAILY_RUNS = "20"
 CONFIRMATION_SECONDS = {
     "ubuntu-mcp": 30, "ubuntu-host": 60, "truenas-vms": 30,
-    "jellyfin": 15, "jellyfin-external": 15, "truenas": 30, "truenas-pools": 60, "hdhomerun": 15, "npm-admin": 30, "npm-proxy": 15, "grafana": 30, "loki": 30, "cloudflared": 15, "calibre-web": 30, "pihole": 15, "pihole-blocking": 60, "export": 30, "xmltv-file": 60, "jellyfin-guide": 60,
+    "jellyfin": 15, "jellyfin-external": 15, "truenas": 30, "truenas-pools": 60, "hdhomerun": 15, "npm-admin": 30, "npm-proxy": 15, "grafana": 30, "loki": 30, "prometheus": 30, "metrics-fresh": 60, "logs-fresh": 60, "cloudflared": 15, "calibre-web": 30, "pihole": 15, "pihole-blocking": 60, "export": 30, "xmltv-file": 60, "jellyfin-guide": 60,
 }
 
 
@@ -325,10 +328,16 @@ def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
         JellyfinHealthTool.spec: lambda: JellyfinHealthTool(jellyfin()),
         JellyfinGuideCoverageTool.spec: lambda: JellyfinGuideCoverageTool(jellyfin(), load_guide_channels()),
         JellyfinRefreshStatusTool.spec: lambda: JellyfinRefreshStatusTool(jellyfin()),
+        JELLYFIN_GET: lambda: JellyfinGetTool(jellyfin().read, Limits.from_settings().max_result_bytes - 1024,
+                                              (jellyfin().api_key,)),
         XmltvStatus.spec: lambda: XmltvStatus(vm()),
     }
     if host_metrics():
         factories[UbuntuHostTool.spec] = lambda: UbuntuHostTool(vm())
+    # Leave room in the observation limit for the call envelope.
+    budget = Limits.from_settings().max_result_bytes - 1024
+    for reader, spec in UBUNTU_READERS.items():
+        factories[spec] = lambda reader=reader: UbuntuReader(vm(), reader, budget)
     if origin := https_origin("JELLYFIN_EXTERNAL_URL"):
         factories[JellyfinExternalHealthTool.spec] = lambda: JellyfinExternalHealthTool(JellyfinExternal(origin))
     if get_setting("TRUENAS_URL", ""):
@@ -343,20 +352,35 @@ def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
         factories[truenas.HEALTH] = lambda: truenas.TrueNasTool(truenas.HEALTH, nas().probe_health)
         factories[truenas.APPS] = lambda: truenas.TrueNasTool(truenas.APPS, nas().apps)
         factories[truenas.UPDATES] = lambda: truenas.TrueNasTool(truenas.UPDATES, nas().updates)
+        read_budget = Limits.from_settings().max_result_bytes - 1024
+        factories[truenas.GET] = lambda: truenas.TrueNasGetTool(nas().read, read_budget, (nas()._key,))
     if tuner := load_hdhomerun():
         factories[HdHomerunHealthTool.spec] = lambda: HdHomerunHealthTool(tuner)
     # Distinct names: the lambdas above read their variables when called, not when defined.
     if grafana_origin := lan_origin("GRAFANA_URL"):
         grafana = GrafanaClient(grafana_origin)
         factories[GrafanaHealthTool.spec] = lambda: GrafanaHealthTool(grafana)
+        if grafana_token := get_setting("GRAFANA_TOKEN", ""):
+            dashboards = GrafanaReader(grafana_origin, grafana_token)
+            factories[GrafanaGetTool.spec] = lambda: GrafanaGetTool(dashboards, budget)
     if loki_origin := lan_origin("LOKI_URL"):
         loki = LokiClient(loki_origin)
         factories[LokiReadyTool.spec] = lambda: LokiReadyTool(loki)
+        logs = LokiReader(loki_origin)
+        factories[LokiLabelsTool.spec] = lambda: LokiLabelsTool(logs, budget)
+        factories[LokiQueryTool.spec] = lambda: LokiQueryTool(logs, budget)
+    if prometheus_origin := lan_origin("PROMETHEUS_URL"):
+        metrics = PrometheusReader(prometheus_origin)
+        factories[PrometheusMetricsTool.spec] = lambda: PrometheusMetricsTool(metrics, budget)
+        factories[PrometheusQueryTool.spec] = lambda: PrometheusQueryTool(metrics, budget)
     if pihole := load_pihole():
         pihole_dns, pihole_api = pihole
         factories[PiholeDnsTool.spec] = lambda: PiholeDnsTool(pihole_dns)
         if pihole_api:
             factories[PiholeStatsTool.spec] = lambda: PiholeStatsTool(pihole_api)
+            if pihole_api.version == 5:
+                # v6 serves a different API; its reader would follow its own description.
+                factories[PiholeReadTool.spec] = lambda: PiholeReadTool(pihole_api, budget)
     if tunnel := load_cloudflare_tunnel():
         factories[CloudflaredReadyTool.spec] = lambda: CloudflaredReadyTool(tunnel)
     if calibre_origin := lan_origin("CALIBRE_WEB_URL"):
@@ -366,6 +390,9 @@ def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
         factories[NpmAdminHealthTool.spec] = lambda: NpmAdminHealthTool(npm)
         if npm.server_name:
             factories[NpmProxyHealthTool.spec] = lambda: NpmProxyHealthTool(npm)
+        if (npm_email := get_setting("NPM_EMAIL", "")) and (npm_password := get_setting("NPM_PASSWORD", "")):
+            proxies = NpmReader(npm.ip, npm.admin_port, npm_email, npm_password)
+            factories[NpmGetTool.spec] = lambda: NpmGetTool(proxies, budget)
     if include_xmltv():
         factories[XmltvCoverageTool.spec] = lambda: XmltvCoverageTool(
             XMLTVFile(get_setting("XMLTV_PATH")), tuple(load_guide_channels())
@@ -409,6 +436,10 @@ def load_checks() -> list[Check]:
         checks.append(GrafanaProbe(GrafanaClient(grafana_origin)))
     if loki_origin := lan_origin("LOKI_URL"):
         checks.append(LokiProbe(LokiClient(loki_origin)))
+        checks.append(LogsFreshProbe(LokiReader(loki_origin)))
+    if prometheus_origin := lan_origin("PROMETHEUS_URL"):
+        checks.append(PrometheusProbe(PrometheusReader(prometheus_origin)))
+        checks.append(MetricsFreshProbe(PrometheusReader(prometheus_origin)))
     if pihole := load_pihole():
         checks.append(PiholeDnsProbe(pihole[0]))
         if pihole[1]:
@@ -437,12 +468,14 @@ class Limits(BaseModel):
     """Per-investigation ceilings. The loop and dispatcher enforce them."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
-    max_turns: PositiveInt = 8
-    max_calls: PositiveInt = 16
-    deadline_seconds: PositiveInt = 120
-    tool_timeout_seconds: PositiveInt = 15
-    max_result_bytes: PositiveInt = 16384
-    max_output_tokens: PositiveInt = 2048
+    # Room to audit: follow configuration, read long histories and write a narrative.
+    # Tune down in [limits] if provider quota runs short.
+    max_turns: PositiveInt = 20
+    max_calls: PositiveInt = 60
+    deadline_seconds: PositiveInt = 600
+    tool_timeout_seconds: PositiveInt = 30
+    max_result_bytes: PositiveInt = 32768
+    max_output_tokens: PositiveInt = 8192
 
     @classmethod
     def from_settings(cls) -> "Limits":
@@ -462,3 +495,37 @@ def model_provider() -> str:
     elif provider != "anthropic":
         raise SettingError("Choose MODEL_PROVIDER=anthropic or openai")
     return provider
+
+
+# Operator-written Markdown that describes the homelab: who operates it, what runs where, what depends on
+# what, where logs and metrics live and what is intended. Sent with every investigation, so it is bounded.
+CONTEXT_LIMIT = 24 * 1024
+
+
+def homelab_context() -> tuple[str, list[str]]:
+    """homelab.md, then the other context files in name order, and any problems. Empty text when none are configured or found."""
+    setting = get_setting("CLANKER_CONTEXT_DIR", "")
+    if not setting:
+        return "", []
+    directory = Path(setting)
+    if not directory.is_dir():
+        return "", [f"clanker.context_dir {directory} is not a directory"]
+    parts, problems, size = [], [], 0
+    # The overview comes first; service files follow in name order.
+    for path in sorted(directory.glob("*.md"), key=lambda path: (path.name != "homelab.md", path.name)):
+        try:
+            text = path.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeDecodeError) as error:
+            problems.append(f"{path.name} unreadable: {type(error).__name__}")
+            continue
+        if not text:
+            continue
+        section = f"### {path.stem}\n\n{text}\n"
+        if size + len(section.encode()) > CONTEXT_LIMIT:
+            problems.append(f"Context files exceed {CONTEXT_LIMIT // 1024} KiB; {path.name} and later files left out")
+            break
+        parts.append(section)
+        size += len(section.encode())
+    if not parts and not problems:
+        problems.append(f"No Markdown files in clanker.context_dir {directory}")
+    return "\n".join(parts), problems

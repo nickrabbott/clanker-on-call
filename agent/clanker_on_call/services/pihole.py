@@ -197,6 +197,20 @@ class PiholeApi:
             except (ValueError, RecursionError):
                 raise ServiceError("Invalid Pi-hole API JSON") from None
 
+    def read_v5(self, query: str):
+        """GET one query string built by v5_query, with the password as auth when one is set."""
+        if self._password:
+            query += "&" + urllib.parse.urlencode({"auth": self._password})
+        request = urllib.request.Request(f"{self.origin}/admin/api.php?{query}", headers={"Accept": "application/json"})
+        with open_response(request, "Pi-hole API", timeout=API_TIMEOUT) as response:
+            raw = response.read(8 * 1024 * 1024 + 1)
+        if len(raw) > 8 * 1024 * 1024:
+            raise ServiceError("Pi-hole response over 8 MiB; ask for fewer queries")
+        try:
+            return json.loads(raw)
+        except (ValueError, RecursionError):
+            raise ServiceError("Invalid Pi-hole API JSON") from None
+
     def _login(self) -> str:
         try:
             data = self._call("POST", "/api/auth", body={"password": self._password})
@@ -289,3 +303,51 @@ class PiholeApi:
         if timer is not None and (isinstance(timer, bool) or not isinstance(timer, (int, float)) or timer < 0):
             raise ServiceError("Unrecognized Pi-hole blocking timer")
         return self._reading(state, timer, total, blocked, domains, updated, "24 h")
+
+
+# Pi-hole v5 serves every command from /admin/api.php, and takes actions such as ?disable and ?list=...&add=
+# as GET parameters, unauthenticated when no web password is set. So the query string is built here from
+# fixed read commands and typed options; the model never supplies parameter names.
+V5_READS = {
+    "summary": "Totals for today: queries, blocked, percent, clients, gravity size and status.",
+    "overTimeData10mins": "Queries and blocked queries per 10 minutes over the last 24 hours.",
+    "topItems": "Most queried and most blocked domains.",
+    "topClients": "Clients with the most queries.",
+    "getForwardDestinations": "Upstream DNS servers and their share of queries.",
+    "getQueryTypes": "Share of A, AAAA, PTR and other query types.",
+    "getCacheInfo": "DNS cache size, insertions and evictions.",
+    "recentBlocked": "The most recently blocked domain.",
+    "getAllQueries": "Individual queries with time, type, domain, client, status and reply, newest last.",
+    "getClientNames": "Known clients and their names.",
+    "overTimeDataClients": "Queries per client per 10 minutes over the last 24 hours.",
+    "list": "Entries of one domain list: black, white, regex_black or regex_white.",
+    "versions": "Installed Pi-hole, web and FTL versions.",
+}
+LISTS = ("black", "white", "regex_black", "regex_white")
+
+
+def v5_query(command: str, count: int | None = None, since: int | None = None, until: int | None = None,
+             client: str = "", domain: str = "", domain_list: str = "") -> str:
+    """The exact query string for one read command. Raises ValueError for anything else."""
+    if command not in V5_READS:
+        raise ValueError(f"Not a reviewed read. Commands: {', '.join(V5_READS)}")
+    params: list[tuple[str, str]] = []
+    if command in ("topItems", "topClients"):
+        params.append((command, str(count or 10)))
+    elif command == "getAllQueries":
+        params.append(("getAllQueries", str(count or 100)))
+        if since is not None and until is not None:
+            params += [("from", str(since)), ("until", str(until))]
+        if client:
+            params.append(("client", client))
+        if domain:
+            params.append(("domain", domain))
+    elif command == "list":
+        if domain_list not in LISTS:
+            raise ValueError(f"list needs domain_list: one of {', '.join(LISTS)}")
+        params.append(("list", domain_list))
+    else:
+        params.append((command, ""))
+    return "&".join(f"{urllib.parse.quote(k)}={urllib.parse.quote(v, safe='')}" if v else urllib.parse.quote(k)
+                    for k, v in params)
+

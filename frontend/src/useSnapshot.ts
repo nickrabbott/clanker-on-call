@@ -64,7 +64,13 @@ export interface Investigation {
   incident_check: string | null
   events: ((Turn | Call) & { at: number })[]
   report: {
-    summary: string
+    // Narrative reports
+    conclusion?: string
+    confidence?: 'high' | 'medium' | 'low'
+    narrative?: string
+    remediation?: string
+    // Reports stored before the narrative format
+    summary?: string
     hypothesis?: string
     recommendation?: string
     evidence_ids?: string[]
@@ -79,6 +85,8 @@ export interface Snapshot {
   guide_refresh: boolean
   vm_start: boolean
   redeploy: boolean
+  // Whether this browser may start an investigation: loopback, or signed in through Cloudflare Access.
+  can_ask?: boolean
 }
 
 export function useRecord<T>(path: string) {

@@ -1,7 +1,7 @@
 # Ubuntu MCP server
 
-The server exposes four operations to anyone holding its bearer token.
-The MCP client in Clanker on Call permits only the three diagnostic reads.
+The server exposes diagnostic reads and one operation to anyone holding its
+bearer token. The MCP client in Clanker on Call permits only the reads.
 
 | Tool | Effect |
 |---|---|
@@ -9,6 +9,48 @@ The MCP client in Clanker on Call permits only the three diagnostic reads.
 | `tvguide_export_logs` | Up to 200 recent log lines, with `DeviceAuth` redacted |
 | `tvguide_rerun_export` | Starts `tvguide.service`, at most once every 15 minutes |
 | `host_status` | Uptime, load, memory, swap, local disk usage, systemd state and failed unit count, pending reboot, clock sync |
+
+### Investigation readers
+
+Investigations read the VM the way an engineer would while debugging. These
+tools take arguments, and `readers.py` validates each one. They only read.
+
+| Tool | Reads |
+|---|---|
+| `journal` | The systemd journal for the VM or one unit, by time range, priority, boot or regular expression |
+| `journal_span` | First and last retained entries, and how many boots are retained |
+| `list_units`, `unit_details` | Unit states, results, restart counts, timestamps, commands, dependencies and unit file age |
+| `read_file` | Text under `/var/log`, `/etc`, the systemd unit directories, `/opt`, `/srv` and `/usr/local`, including rotated `.gz` logs |
+| `file_info`, `list_dir` | Metadata only: existence, type, size, owner, mode, timestamps and symlink targets |
+| `disk_usage` | The largest directories on one filesystem, measured as root through `clanker-du` |
+| `packages`, `package_owner` | Installed packages with install times, and which package provides a path |
+| `processes` | Processes now, by CPU over a one-second sample or by memory, with state counts and redacted command lines |
+| `resources` | Load, CPU split including iowait and steal, memory, swap, pressure stall averages, open files and OOM kills |
+| `network`, `connections` | Interfaces, routes, DNS servers, listening sockets, and established connections by peer and service port |
+| `mounts` | The host's mount table, with space and inode use for local filesystems; network shares are never measured |
+| `resolve` | A host name looked up through the VM's own resolver |
+
+Guardrails, enforced in code:
+
+- Paths are resolved, symlinks included, before they are checked. Home
+  directories are refused here, and `ProtectHome=yes` hides them from the service.
+- `/etc/shadow`, SSH host keys, `/etc/ssl/private`, `.key` files, files holding a
+  private key and the server's own token and settings are never read.
+- Values after words such as password, token, secret and API key, bearer
+  credentials and private keys are redacted, in command lines too, including
+  flags whose value follows a space.
+- Unit names, times, priorities and patterns must match strict forms, and
+  commands run as argument lists without a shell.
+- Output is bounded: at most 1,000 lines of at most 2,000 characters, and
+  commands time out within 25 seconds.
+- The service account reads the journal through `systemd-journal`, and
+  `/var/log` through `adm`. It cannot read files that neither grants.
+- Directory sizes are the one root-level read. The root-owned
+  `/usr/local/sbin/clanker-du` accepts exactly an absolute path and a depth
+  from 0 to 3, refuses homes, `/proc`, `/sys`, `/dev` and `/run` in both their
+  written and resolved forms, and builds the `du -x` command itself, so no
+  caller option reaches `du`. It reports names and sizes, never contents. If
+  sudo refuses, `disk_usage` measures as the service account and says so.
 
 `host_status` reads `/proc`, `statvfs` and three fixed read-only `systemctl` and
 `timedatectl` queries. It measures only the mounts listed in `HOST_DISKS`
@@ -146,8 +188,13 @@ diagnostic server with the recorded settings, then confirms the service is
 running and the installed `server.py` matches the commit. The last successful
 SHAs are in `/etc/clanker-on-call-mcp/revision` and
 `/etc/clanker-maintenance/revision`. A failed check requires inspection and does not
-automatically roll back. The last successful SHA is in
-`/etc/clanker-maintenance/revision`.
+automatically roll back.
+
+A hand install with `install.sh` records the checkout's commit in
+`/etc/clanker-on-call-mcp/revision`, marked `-dirty` when tracked files under
+`ubuntu-mcp/` differ from it, or `unknown` outside a Git checkout. A runner
+deployment then replaces it with the SHA it verified. `host_status` reports the
+recorded revision, and `doctor` shows it.
 
 ### Validate before granting writes
 

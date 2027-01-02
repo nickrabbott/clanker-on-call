@@ -151,3 +151,31 @@ def test_redeploy_rehearsal_is_beta_only(tmp_path, monkeypatch):
         assert "[SIMULATION]" in notice.title and "Jellyfin redeploy" in notice.title
         assert "Recovery verified after 60s" in notice.body
         assert notice.url is None and not data.exists()
+
+
+def test_narrative_report_notice_leads_with_conclusion_and_confidence():
+    from clanker_on_call.notifications.messages import investigation_notice
+
+    report = {"conclusion": "nessus-exporter is a relic of a removed Nessus install (call_9).",
+              "confidence": "high", "narrative": "Long chronology " * 200,
+              "remediation": "Run `sudo systemctl disable --now nessus-exporter`, then confirm no unit requires it."}
+    body = investigation_notice("12345678", None, report, "").body
+    assert "Conclusion · high confidence\nnessus-exporter is a relic" in body
+    assert "Recommended action\nRun `sudo systemctl disable --now nessus-exporter`" in body
+    assert "Long chronology" not in body and "call_9" not in body
+    report["remediation"] = "Step " * 200
+    body = investigation_notice("12345678", None, report, "").body
+    assert "Step" not in body and "full recommendation" in body
+
+
+def test_long_recommendations_show_their_first_whole_step():
+    from clanker_on_call.notifications.messages import investigation_notice
+
+    first = "No restart was performed: the export and Jellyfin refresh both succeed (call_1)."
+    report = {"conclusion": "Guide is short.", "confidence": "medium",
+              "remediation": f"- {first}\n- " + "Inspect the XMLTV file's latest end time per channel. " * 6 +
+                             "\n- Check again after the next cycle.\n- " + "Capture refresh logs. " * 10}
+    body = investigation_notice("12345678", None, report, "").body
+    assert f"Recommended action\n{first.replace(' (call_1)', '')}\n3 more steps in the dashboard." in body
+    report["remediation"] = "1. " + "Too long a single step. " * 40 + "\n2. Then this."
+    assert "Review the full recommendation in the dashboard." in investigation_notice("1", None, report, "").body

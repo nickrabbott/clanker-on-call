@@ -38,7 +38,7 @@ def test_evidence_survives_restart_and_expires(tmp_path):
         async def generate(self, context, tools, **kwargs):
             if not context.observations:
                 return Turn((ToolCall("a", Health.spec.name, {}),), 3, 4)
-            return Turn(Outcome(StopReason.COMPLETED, Report(summary="ok", evidence_ids=["a"])), 5, 6)
+            return Turn(Outcome(StopReason.COMPLETED, Report(conclusion="ok", confidence="high", narrative="ok", remediation="Review the incident.", evidence_ids=["a"])), 5, 6)
 
     incident = Incident("manual", "guide", "check")
     history = History(tmp_path, days=1)

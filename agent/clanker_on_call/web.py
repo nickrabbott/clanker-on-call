@@ -22,6 +22,14 @@ from clanker_on_call.incidents.models import Incident
 from clanker_on_call.monitoring.checks.runner import Result, Status
 
 
+class Ask(BaseModel):
+    """A free-form investigation from the dashboard, like investigate "..." on the command line."""
+
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    question: str = Field(min_length=3, max_length=1000)
+
+
 class Launch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
@@ -109,7 +117,8 @@ def dashboard(runtime, *, local=False):
                              "vm_start": runtime.auto and bool(getattr(runtime, "vm_starts", ())),
                              "redeploy": runtime.auto and getattr(runtime, "allow_redeploy", False),
                              "guide_refresh": runtime.auto and getattr(runtime, "allow_refresh", False),
-                             "deadline": runtime.limits.deadline_seconds}, headers=headers)
+                             "deadline": runtime.limits.deadline_seconds,
+                             "can_ask": access.available(request)}, headers=headers)
 
     def incident(request):
         item = runtime.history.incident(str(request.path_params["identifier"]))
@@ -163,6 +172,32 @@ def dashboard(runtime, *, local=False):
             return reject(blocked, 429 if blocked == "daily limit" else 409)
         return JSONResponse({"id": str(run.id)}, status_code=202, headers=headers,
                             background=BackgroundTask(runtime.finish_reserved, run, data.guidance, identifier))
+
+    async def ask(request):
+        def reject(message, status):
+            return JSONResponse({"error": message}, status_code=status, headers=headers)
+
+        # The same gate as launching from an incident: loopback or Cloudflare Access, and a matching origin.
+        if request.headers.get("content-type") != "application/json" or not await access.permits(request):
+            return reject("Launch not authorized. Check your login and dashboard configuration.", 403)
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > 8192:
+                return reject("Request too large", 413)
+            body.extend(chunk)
+        try:
+            data = Ask.model_validate_json(body)
+        except ValueError:
+            return reject("Describe what to investigate in 3 to 1,000 characters.", 400)
+        run = Incident("manual", "homelab", data.question.strip())
+        blocked = runtime.history.reserve(run, "", runtime.daily, runtime.limits.deadline_seconds,
+                                          request_id=str(data.request_id))
+        if blocked:
+            message = {"busy": "Another investigation is running. Try again when it finishes.",
+                       "daily limit": "The daily investigation limit is reached."}.get(blocked, blocked)
+            return reject(message, 429 if blocked == "daily limit" else 409)
+        return JSONResponse({"id": str(run.id)}, status_code=202, headers=headers,
+                            background=BackgroundTask(runtime.finish_reserved, run, "", None))
 
     def maintenance(request):
         service = getattr(runtime, "maintenance", None)
@@ -219,6 +254,7 @@ def dashboard(runtime, *, local=False):
         Route("/incidents/{identifier:uuid}", incident),
         Route("/api/incidents/{identifier:uuid}", incident),
         Route("/api/incidents/{identifier:uuid}/investigations", launch, methods=["POST"]),
+        Route("/api/investigations", ask, methods=["POST"]),
         Route("/investigations/{identifier:uuid}", investigation),
         Route("/api/investigations/{identifier:uuid}", investigation),
         Route("/healthz", health),

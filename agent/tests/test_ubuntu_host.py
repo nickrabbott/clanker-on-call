@@ -121,9 +121,16 @@ def test_tool_reads_only_host_status(vm_settings, monkeypatch):
     observation = asyncio.run(diagnostics._probe("get_ubuntu_host", factory, {}, config.Limits()))
     assert calls == ["host_status"]
     assert observation.data["cpus"] == 4
-    assert diagnostics._summary("get_ubuntu_host", observation, 24) == (True, "systemd running, 0 failed units")
+    assert diagnostics._summary("get_ubuntu_host", observation, 24) == (True, "systemd running, 0 failed units, MCP at unrecorded")
 
 
 def test_client_allowlist_rejects_other_tools():
     with pytest.raises(PermissionError):
         asyncio.run(UbuntuMcpClient("http://unused/mcp", "t").read("tvguide_rerun_export"))
+
+
+def test_installed_revision_is_kept_only_when_well_formed():
+    assert parse_host(host(revision="d1d52be0a1b2-dirty"))["revision"] == "d1d52be0a1b2-dirty"
+    assert parse_host(host())["revision"] is None  # servers before the stamp
+    assert parse_host(host(revision="<script>"))["revision"] is None
+    assert parse_host(host(revision=42))["revision"] is None

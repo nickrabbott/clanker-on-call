@@ -107,7 +107,7 @@ def cli(argv=None):
     if args.beta:
         runtime.notification_provider()  # Validate enabled delivery before starting a run.
     if args.command == "investigate":
-        result = asyncio.run(runtime.run(Incident("manual", "tv-guide", args.summary),
+        result = asyncio.run(runtime.run(Incident("manual", "homelab", args.summary),
                                          guidance=args.guidance, incident_id=args.incident_id))
         print(json.dumps(result, indent=2))
         return 0 if result["reason"] == "completed" else 1

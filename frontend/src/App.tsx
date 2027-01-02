@@ -10,6 +10,7 @@ import { Services } from './components/Services'
 import { IncidentList, RunList } from './components/Common'
 import { IncidentPage } from './components/IncidentPage'
 import { InvestigationPage } from './components/InvestigationPage'
+import { InvestigationsPage } from './components/InvestigationsPage'
 import { useSnapshot, type Snapshot } from './useSnapshot'
 import { displayStatus, local } from './display'
 import './App.css'
@@ -82,12 +83,7 @@ function IndexPages({ data, error }: { data?: Snapshot; error: Error | null }) {
       />
       <Route
         path="investigations"
-        element={
-          <>
-            <h1>Investigations</h1>
-            <RunList items={data.runs} />
-          </>
-        }
+        element={<InvestigationsPage data={data} />}
       />
       <Route path="*" element={<Link to="/">Return to overview</Link>} />
     </Routes>

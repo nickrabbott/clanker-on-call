@@ -37,6 +37,25 @@ class GuideReads:
         "get_pihole_dns", "get_pihole_stats", "get_truenas_vms", "get_truenas_pools", "get_truenas_health", "get_truenas_apps", "get_truenas_app_updates",
         "get_truenas_app_status", "get_truenas_app_update_details", "get_truenas_job_status",
         "get_xmltv_coverage", "get_export_status", "get_export_logs", "get_ubuntu_host",
+        # Broad read-only diagnostics on the Ubuntu VM. The server enforces paths and redaction.
+        "ubuntu_journal", "ubuntu_journal_span", "ubuntu_list_units", "ubuntu_unit_details", "ubuntu_read_file",
+        "ubuntu_file_info", "ubuntu_list_dir", "ubuntu_disk_usage", "ubuntu_packages", "ubuntu_package_owner",
+        "ubuntu_processes", "ubuntu_resources", "ubuntu_network", "ubuntu_connections", "ubuntu_mounts",
+        "ubuntu_resolve",
+        # Grafana API, GET only with a Viewer token. Reviewed reads in services/grafana_reads.py.
+        "grafana_get",
+        # Nginx Proxy Manager API, GET only after a fixed login. Reviewed reads in services/npm_reads.py.
+        "npm_get",
+        # Pi-hole v5, fixed read commands with query strings built in code.
+        "pihole_get",
+        # Jellyfin API, GET only. Reviewed reads and parameters in services/jellyfin_reads.py.
+        "jellyfin_get",
+        # TrueNAS REST, GET only. Credential endpoints refused and secret fields redacted in the client.
+        "truenas_get",
+        # Loki's read API: any LogQL query within time, entry and size bounds.
+        "loki_labels", "loki_query",
+        # Prometheus's query API: metric discovery and PromQL over at most 30 days.
+        "prometheus_metrics", "prometheus_query",
     })
 
     def evaluate(self, incident: Incident, tool_spec: ToolSpec, arguments: Arguments) -> PolicyDecision:

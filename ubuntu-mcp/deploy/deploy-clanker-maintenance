@@ -21,7 +21,7 @@ gitcmd=("${clean[@]}" git --git-dir=repo)
     exit 1
 }
 mkdir deploy
-for file in install-maintenance.sh maintenance_server.py server.py requirements.txt \
+for file in install-maintenance.sh maintenance_server.py server.py readers.py requirements.txt \
     deploy/{maintenance_helper.py,clanker-maintenance.service,clanker-maintenance.sudoers}; do
     "${gitcmd[@]}" show "$revision:ubuntu-mcp/$file" > "$file"
 done

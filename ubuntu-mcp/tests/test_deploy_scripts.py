@@ -15,7 +15,7 @@ def extracted(target):
 def referenced(installer):
     text = (ROOT / installer).read_text()
     names = set(re.findall(r"\bdeploy/[\w.-]+", text))
-    names |= {name for name in ("server.py", "maintenance_server.py", "requirements.txt") if name in text}
+    names |= {name for name in ("server.py", "readers.py", "maintenance_server.py", "requirements.txt") if name in text}
     return names | {installer}
 
 
@@ -35,6 +35,19 @@ def test_maintenance_target_matches_the_original_deploy():
     assert expanded == extracted("maintenance")
 
 
+def local_imports(name):
+    text = (ROOT / name).read_text()
+    modules = set(re.findall(r"^(?:from|import) (\w+)", text, re.M))
+    return {f"{module}.py" for module in modules if (ROOT / f"{module}.py").is_file()}
+
+
+def test_every_shipped_module_ships_what_it_imports():
+    for target in ("mcp", "maintenance"):
+        shipped = {name for name in extracted(target) if name.endswith(".py") and "/" not in name}
+        for name in shipped:
+            assert local_imports(name) <= shipped, (target, name)
+
+
 def test_every_extracted_file_exists():
     for name in extracted("mcp") | extracted("maintenance"):
         assert (ROOT / name).is_file(), name
@@ -46,3 +59,43 @@ def test_safeguards_are_present():
     assert "env -i" in DEPLOY and "flock -n" in DEPLOY
     bootstrap = (ROOT / "bootstrap-runner.sh").read_text()
     assert '/usr/local/sbin/deploy-clanker ""' in bootstrap
+
+
+def stamp_block():
+    text = (ROOT / "install.sh").read_text()
+    return re.search(r"# Record the installed revision.*?chmod 644 \"\$CONFIG/revision\"\n", text, re.S).group(0)
+
+
+def run_stamp(directory, config):
+    import subprocess
+
+    subprocess.run(["bash", "-euc", f'CONFIG="$1"\n{stamp_block()}', "stamp", str(config)], cwd=directory,
+                   check=True, env={"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "HOME": str(config)})
+    return (config / "revision").read_text().strip()
+
+
+def test_install_records_the_checkout_revision(tmp_path):
+    import subprocess
+
+    repo, config = tmp_path / "repo", tmp_path / "config"
+    (repo / "ubuntu-mcp").mkdir(parents=True)
+    config.mkdir()
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "ubuntu-mcp" / "server.py").write_text("one\n")
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-qm", "one"], check=True)
+    head = subprocess.run([*git, "rev-parse", "--short=12", "HEAD"], capture_output=True, text=True).stdout.strip()
+    assert run_stamp(repo / "ubuntu-mcp", config) == head
+    (repo / "ubuntu-mcp" / "__pycache__").mkdir()  # untracked files do not count as changes
+    assert run_stamp(repo / "ubuntu-mcp", config) == head
+    (repo / "ubuntu-mcp" / "server.py").write_text("two\n")
+    assert run_stamp(repo / "ubuntu-mcp", config) == f"{head}-dirty"
+    outside = tmp_path / "extracted"
+    outside.mkdir()
+    assert run_stamp(outside, config) == "unknown (installed outside a Git checkout)"
+
+
+def test_runner_records_its_verified_sha_after_installing():
+    install = DEPLOY.index('"${clean[@]}" /bin/bash ./install.sh)')
+    assert DEPLOY.index('printf \'%s\\n\' "$revision" > /etc/clanker-on-call-mcp/revision') > install

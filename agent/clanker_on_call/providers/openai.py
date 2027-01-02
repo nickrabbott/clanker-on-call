@@ -7,7 +7,7 @@ from dataclasses import asdict
 import httpx2 as httpx
 from pydantic import ValidationError
 
-from clanker_on_call.agent.models import Context, Outcome, Report, StopReason, Turn
+from clanker_on_call.agent.models import Context, Outcome, Report, StopReason, Turn, Rejection, rejection_reason
 from clanker_on_call.providers.chatgpt import API, USAGE
 from clanker_on_call.tools.registry import ToolCall, ToolSpec
 from clanker_on_call.tools.sanitize import clean
@@ -80,7 +80,9 @@ class OpenAIModel:
                 decision = tuple(calls)
             elif len(calls) == 1:
                 try:
-                    decision = Outcome(StopReason.COMPLETED, Report.model_validate(calls[0].arguments))
-                except ValidationError:
-                    pass
+                    decision = Outcome(StopReason.COMPLETED, Report.model_validate(calls[0].arguments), calls[0].id)
+                except ValidationError as error:
+                    decision = Rejection((calls[0].id,), rejection_reason(error))
+            elif calls:
+                decision = Rejection(tuple(c.id for c in calls), "Call submit_report alone, after the reads finish")
         return Turn(decision, usage["input_tokens"], usage["output_tokens"])

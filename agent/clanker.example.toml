@@ -10,6 +10,9 @@
 # Omit a service to leave its checks and tools off.
 
 [clanker]
+# Operator-written Markdown about the homelab, sent with every investigation (at most 24 KiB).
+# Keep it outside the repository. Optional: without it, investigations run without context.
+# context_dir = { file = "context" }
 # auto = false                  # automatic read-only investigations of confirmed incidents
 # daily_runs = 20
 # history_days = 30
@@ -31,12 +34,12 @@
 # anthropic_api_key = { file = "anthropic_api_key" }
 
 [limits]
-# max_turns = 8
-# max_calls = 16
-# deadline_seconds = 120
-# tool_timeout_seconds = 15
-# max_result_bytes = 16384
-# max_output_tokens = 2048
+# max_turns = 20
+# max_calls = 60
+# deadline_seconds = 600
+# tool_timeout_seconds = 30
+# max_result_bytes = 32768
+# max_output_tokens = 8192
 
 [checks]
 # interval = 3600               # default seconds between samples
@@ -111,12 +114,18 @@
 # tls_server_name = "media.example.com"
 # tls_port = 443
 # cert_min_days = 14
+# email = "agent@example.invalid"      # an NPM user whose permissions are all View, for npm_get
+# password = { file = "npm_password" }
 
 [services.grafana]
 # url = "http://192.0.2.7:3000"
+# token = { file = "grafana_token" }   # Viewer service account token, for grafana_get
 
 [services.loki]
 # url = "http://192.0.2.7:3100"
+
+[services.prometheus]
+# url = "http://192.0.2.7:30104"
 
 [services.calibre_web]
 # url = "http://192.0.2.9:8083"

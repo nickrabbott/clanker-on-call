@@ -132,7 +132,7 @@ def test_runtime_isolates_redeploy_grant(active, monkeypatch, enabled, source, c
     runtime.allow_redeploy = enabled
     monkeypatch.setenv("OPENAI_MODEL", "test")
     turns = [Turn((ToolCall("attempt", tool.spec.name, {}),), 10, 10),
-             Turn(Outcome(StopReason.COMPLETED, Report(summary="Pending", evidence_ids=["attempt"])), 10, 10)]
+             Turn(Outcome(StopReason.COMPLETED, Report(conclusion="Pending", confidence="high", narrative="Pending", remediation="Review the incident.", evidence_ids=["attempt"])), 10, 10)]
     model = AsyncMock(side_effect=turns)
     with patch("clanker_on_call.runtime.load_truenas", return_value=tool.nas), \
          patch("clanker_on_call.runtime.load_jellyfin", return_value=tool.client), \

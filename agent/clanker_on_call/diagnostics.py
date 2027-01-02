@@ -12,7 +12,8 @@ from pydantic import PositiveFloat, PositiveInt, TypeAdapter, ValidationError
 
 from clanker_on_call.settings_file import describe
 from clanker_on_call.config import (
-    CONFIRMATION_SECONDS, DEFAULT_DAILY_RUNS, Limits, SettingError, get_setting, load_schedule, tool_factories,
+    CONFIRMATION_SECONDS, DEFAULT_DAILY_RUNS, Limits, SettingError, get_setting, homelab_context, load_schedule,
+    tool_factories,
 )
 from clanker_on_call.history import History
 from clanker_on_call.incidents.models import Incident
@@ -26,7 +27,7 @@ async def _probe(name, factory, arguments, limits):
     tool = factory()
     return await dispatch(
         ToolCall("cli-1", name, arguments),
-        incident=Incident("cli", "tv-guide", "Operator diagnostic"),
+        incident=Incident("cli", "homelab", "Operator diagnostic"),
         registry={tool.spec.name: tool}, policy=GuideReads(), limits=limits,
     )
 
@@ -135,7 +136,11 @@ def _summary(name: str, observation: Observation, hours: float) -> tuple[bool, s
         return True, "Authenticated task read"
     if name == "get_ubuntu_host":
         state = data.get("system_state") or "unknown"
-        return state == "running", f"systemd {state}, {data.get('failed_units')} failed units"
+        revision = data.get("revision") or "unrecorded"
+        return state == "running", f"systemd {state}, {data.get('failed_units')} failed units, MCP at {revision}"
+    if name.startswith(("ubuntu_", "loki_", "prometheus_", "truenas_get", "jellyfin_get", "grafana_get", "npm_get", "pihole_get")):
+        # Broad readers: a successful read is the check. Content is evidence, not a verdict.
+        return "error" not in data, data.get("error") or "Reader answered"
     if name == "get_export_status":
         if not {"active_state", "result", "timer_active", "share_mounted", "exit_code", "last_finished"} <= data.keys():
             return False, "Incomplete MCP status"
@@ -204,6 +209,13 @@ async def _doctor(factories, limits):
         show("OK", "SQLite", "Write verified and rolled back")
     except (SettingError, OSError, sqlite3.Error):
         show("FAIL", "SQLite", "Check CLANKER_DATA, permissions and available space")
+    if get_setting("CLANKER_CONTEXT_DIR", ""):
+        text, problems = homelab_context()
+        for problem in problems:
+            show("WARN", "Homelab context", problem)
+        if text:
+            files = text.count("\n### ") + text.startswith("### ")
+            show("OK", "Homelab context", f"{files} files, {len(text.encode()) / 1024:.1f} KiB sent with every investigation")
     state, message = _model_check()
     show(state, "ChatGPT" if get_setting("MODEL_PROVIDER", "anthropic") == "openai" else "Anthropic", message)
     for name in CONFIRMATION_SECONDS:
@@ -222,13 +234,15 @@ async def _doctor(factories, limits):
     except (ValueError, SettingError):
         show("FAIL", "GUIDE_MIN_DAYS", "Expected a positive number")
         hours = 24
+    # Doctor checks that a reader answers, so it measures a small directory instead of the whole disk.
+    PROBE_ARGUMENTS = {"ubuntu_disk_usage": {"path": "/etc", "depth": 0}}
     for spec, factory in factories.items():
         if any(field.is_required() for field in spec.input_model.model_fields.values()):
             show("SKIP", spec.name, "Requires arguments via tools run")
             continue
         start = time.monotonic()
         try:
-            observation = await _probe(spec.name, factory, {}, limits)
+            observation = await _probe(spec.name, factory, PROBE_ARGUMENTS.get(spec.name, {}), limits)
             ok, detail = _summary(spec.name, observation, hours)
         except SettingError as error:
             ok, detail = False, str(error)

@@ -191,7 +191,7 @@ def test_auto_chatgpt_links_once_across_restart_and_rearms_after_recovery(tmp_pa
         name = "get_truenas_health"
         runtime.tools = {name: SimpleNamespace(spec=ToolSpec(name, "health"),
                                                execute=AsyncMock(return_value={"healthy": False}))}
-        report = Report(summary="System booting", evidence_ids=["read"])
+        report = Report(conclusion="System booting", confidence="high", narrative="System booting", remediation="Review the incident.", evidence_ids=["read"])
         turns = [Turn((ToolCall("read", name, {}),), 10, 10),
                  Turn(Outcome(StopReason.COMPLETED, report), 10, 10)]
         with patch("clanker_on_call.providers.openai.OpenAIModel.generate", side_effect=turns):

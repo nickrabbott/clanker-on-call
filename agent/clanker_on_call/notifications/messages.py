@@ -28,6 +28,9 @@ CHECKS = {
     "pihole-blocking": ("Pi-hole blocking", "Check whether blocking was paused and whether the blocklist update (gravity) is running."),
     "grafana": ("Grafana", "Check the Grafana container and its database. Dashboards and alerting may be unavailable."),
     "loki": ("Loki", "Check the Loki container, storage and readiness. Log queries and ingestion may be unavailable."),
+    "prometheus": ("Prometheus", "Check the Prometheus app, its storage and readiness. Metric history may be unavailable."),
+    "metrics-fresh": ("Metrics", "Check the Alloy service on the named host and its remote write to Prometheus. Investigations see no recent metrics from it."),
+    "logs-fresh": ("Logs", "Check the log shipper for the named job (Alloy on TrueNAS, or Promtail) and Loki ingestion. Investigations see no recent logs from it."),
     "npm-admin": ("NPM admin", "Check the Nginx Proxy Manager container and admin port. Proxied routes may still work."),
     "npm-proxy": ("NPM proxy", "Check the NPM container, port 443, the proxy host entry and certificate renewal."),
 }
@@ -36,6 +39,15 @@ REASONS = {
     OpeningReason.UNKNOWN: "Repeated inconclusive checks. Service health is unknown.",
     OpeningReason.NO_HEALTHY_SAMPLE: "No healthy sample across repeated checks.",
 }
+
+
+def _steps(text: str) -> list[str]:
+    """Split a recommendation into its list items, or paragraphs when it has none."""
+    items = re.split(r"(?m)^\s*(?:[-*•]|\d+[.)])\s+", text)
+    items = [item.strip() for item in items if item.strip()]
+    if len(items) > 1 or re.match(r"\s*(?:[-*•]|\d+[.)])\s+", text):
+        return items
+    return [part.strip() for part in re.split(r"\n\s*\n", text) if part.strip()]
 
 
 def _measurement(detail: str) -> str:
@@ -114,23 +126,38 @@ def investigation_notice(run_id, incident_id, report: dict, origin: str, refresh
         outcome = "unconfirmed" if refresh == "reserved" else refresh
         sections.append(f"Jellyfin guide refresh · {outcome}. Monitoring verifies recovery separately.")
     seen = set()
-    for field, label, limit in (
-        ("summary", "Findings", 450),
-        ("recommendation", "Recommended action", 350),
-        ("hypothesis", "Assessment", 250),
-    ):
-        text = " ".join(redact(report.get(field) or "").split())
+    confidence = report.get("confidence")
+    fields = (
+        (("conclusion", "Conclusion", 450), ("remediation", "Recommended action", 500))
+        if "conclusion" in report else
+        # Reports stored before the narrative format.
+        (("summary", "Findings", 450), ("recommendation", "Recommended action", 350), ("hypothesis", "Assessment", 250))
+    )
+    def tidy(raw: str) -> str:
+        text = " ".join(redact(raw).split())
         text = re.sub(r"(?i)https?://\S+", "[link omitted]", text)
-        text = re.sub(r"\s*\(call_[\w-]+\)|\bcall_[\w-]+", "", text).strip()
+        return re.sub(r"\s*\(call_[\w-]+\)|\bcall_[\w-]+", "", text).strip()
+
+    for field, label, limit in fields:
+        text = tidy(report.get(field) or "")
         if not text or text.casefold() in seen:
             continue
         seen.add(text.casefold())
         if len(text) > limit:
             # Never cut a proposed action in half and omit its conditions.
-            if field == "recommendation":
-                text = "Review the full recommendation in the dashboard."
+            if field in ("recommendation", "remediation"):
+                steps = [tidy(step) for step in _steps(report.get(field) or "")]
+                first = steps[0] if steps else ""
+                if first and len(first) <= limit - 60:
+                    rest = len(steps) - 1
+                    more = f"{rest} more step{'s' if rest != 1 else ''}" if rest else "Details"
+                    text = f"{first}\n{more} in the dashboard."
+                else:
+                    text = "Review the full recommendation in the dashboard."
             else:
                 text = text[:limit].rsplit(" ", 1)[0] + "…"
+        if field == "conclusion" and confidence in ("high", "medium", "low"):
+            label = f"{label} · {confidence} confidence"
         sections.append(f"{label}\n{text}")
     reference = f"Report {str(run_id)[:8]}"
     if incident_id:

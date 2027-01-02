@@ -44,7 +44,7 @@ fi
 grep -Fxq "MAINTENANCE_HOST=$host" "$config/env"
 grep -Fxq 'MAINTENANCE_PORT=8766' "$config/env"
 install -d -m 0755 "$app/maintenance"
-install -m 0644 server.py maintenance_server.py "$app/maintenance/"
+install -m 0644 server.py readers.py maintenance_server.py "$app/maintenance/"
 install -m 0755 deploy/maintenance_helper.py /usr/local/sbin/clanker-maintenance
 install -m 0440 deploy/clanker-maintenance.sudoers /etc/sudoers.d/clanker-maintenance
 install -m 0644 deploy/clanker-maintenance.service /etc/systemd/system/

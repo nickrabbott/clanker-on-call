@@ -13,10 +13,15 @@ import json
 import socket
 import ssl
 import time
+import urllib.parse
 import urllib.request
 
-from .errors import ServiceError
+from clanker_on_call.tools.sanitize import hide_secrets, redact
+
+from . import npm_reads
+from .errors import ServiceAuthenticationError, ServiceError
 from .http import open_response, translate_transport_error
+from .reviewed import ReviewedReads
 
 SERVICE = "Nginx Proxy Manager"
 STATUS_LIMIT = 64 * 1024
@@ -124,3 +129,69 @@ class NpmClient:
             evidence.update(healthy=None, error="Unreadable certificate expiry", code="tls_invalid")
         evidence["duration_ms"] = round((time.monotonic() - start) * 1000, 2)
         return evidence
+
+
+NPM_READS = ReviewedReads(
+    npm_reads.ALLOWED, npm_reads.ACTIONS, npm_reads.CREDENTIALS, npm_reads.MEDIA,
+    "/nginx/proxy-hosts, /nginx/certificates, /logs/sources, /logs/tail, /audit-log, /reports/hosts, "
+    "/nginx/access-lists, /nginx/streams and /settings")
+READ_LIMIT = 8 * 1024 * 1024
+
+
+class NpmReader:
+    """Reviewed GET reads of NPM's API. The only other request is the fixed login that issues a token."""
+
+    def __init__(self, ip: str, admin_port: int, email: str, password: str):
+        self.base = f"http://{ip}:{admin_port}/api"
+        self.email, self.password = email, password
+        self._token: str | None = None
+
+    def _login(self) -> str:
+        body = json.dumps({"identity": self.email, "secret": self.password}).encode()
+        request = urllib.request.Request(f"{self.base}/tokens", data=body, method="POST",
+                                         headers={"Content-Type": "application/json"})
+        with open_response(request, SERVICE, timeout=TIMEOUT_SECONDS, error_details=_npm_error) as response:
+            data = json.loads(response.read(STATUS_LIMIT))
+        if not isinstance(data, dict) or not isinstance(data.get("token"), str):
+            raise ServiceError("Unrecognized Nginx Proxy Manager login response")
+        return data["token"]
+
+    def _get(self, url: str) -> tuple[str, bytes]:
+        request = urllib.request.Request(url, headers={"Authorization": f"Bearer {self._token}",
+                                                       "Accept": "application/json"})
+        with open_response(request, SERVICE, timeout=20, error_details=_npm_error) as response:
+            return response.headers.get("Content-Type") or "", response.read(READ_LIMIT + 1)
+
+    def read(self, path: str, params: dict) -> dict:
+        if reason := NPM_READS.refusal(path, params):
+            return {"error": reason, "code": "refused"}
+        query = urllib.parse.urlencode({k: str(v).lower() if type(v) is bool else v for k, v in params.items()})
+        url = self.base + urllib.parse.quote(path, safe="/:@,()&!+") + (f"?{query}" if query else "")
+        if self._token is None:
+            self._token = self._login()
+        try:
+            kind, body = self._get(url)
+        except ServiceAuthenticationError:
+            # Tokens expire; log in again once.
+            self._token = self._login()
+            kind, body = self._get(url)
+        if len(body) > READ_LIMIT:
+            return {"error": "Nginx Proxy Manager response over 8 MiB; add parameters such as lines"}
+        secrets = (self.password, self._token or "")
+        if "json" in kind:
+            try:
+                return {"data": hide_secrets(json.loads(body))}
+            except (ValueError, RecursionError):
+                raise ServiceError("Invalid Nginx Proxy Manager JSON") from None
+        lines = body.decode("utf-8", "replace").splitlines()
+        return {"data": {"lines": [redact(line[:2000], secrets) for line in lines]}}
+
+
+def _npm_error(error) -> dict:
+    # NPM explains refusals as {"error": {"message": ...}}. The message names the problem, not the input.
+    try:
+        data = json.loads(error.read(2000))
+        message = data.get("error", {}).get("message") if isinstance(data, dict) else None
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return {"reason": str(message)[:300]} if message else {}
