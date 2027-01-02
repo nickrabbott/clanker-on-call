@@ -166,3 +166,16 @@ def test_narrative_report_notice_leads_with_conclusion_and_confidence():
     report["remediation"] = "Step " * 200
     body = investigation_notice("12345678", None, report, "").body
     assert "Step" not in body and "full recommendation" in body
+
+
+def test_long_recommendations_show_their_first_whole_step():
+    from clanker_on_call.notifications.messages import investigation_notice
+
+    first = "No restart was performed: the export and Jellyfin refresh both succeed (call_1)."
+    report = {"conclusion": "Guide is short.", "confidence": "medium",
+              "remediation": f"- {first}\n- " + "Inspect the XMLTV file's latest end time per channel. " * 6 +
+                             "\n- Check again after the next cycle.\n- " + "Capture refresh logs. " * 10}
+    body = investigation_notice("12345678", None, report, "").body
+    assert f"Recommended action\n{first.replace(' (call_1)', '')}\n3 more steps in the dashboard." in body
+    report["remediation"] = "1. " + "Too long a single step. " * 40 + "\n2. Then this."
+    assert "Review the full recommendation in the dashboard." in investigation_notice("1", None, report, "").body

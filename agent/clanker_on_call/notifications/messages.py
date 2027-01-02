@@ -41,6 +41,15 @@ REASONS = {
 }
 
 
+def _steps(text: str) -> list[str]:
+    """Split a recommendation into its list items, or paragraphs when it has none."""
+    items = re.split(r"(?m)^\s*(?:[-*•]|\d+[.)])\s+", text)
+    items = [item.strip() for item in items if item.strip()]
+    if len(items) > 1 or re.match(r"\s*(?:[-*•]|\d+[.)])\s+", text):
+        return items
+    return [part.strip() for part in re.split(r"\n\s*\n", text) if part.strip()]
+
+
 def _measurement(detail: str) -> str:
     """Forward only recognizable check measurements, never arbitrary exceptions."""
     if re.fullmatch(
@@ -124,17 +133,27 @@ def investigation_notice(run_id, incident_id, report: dict, origin: str, refresh
         # Reports stored before the narrative format.
         (("summary", "Findings", 450), ("recommendation", "Recommended action", 350), ("hypothesis", "Assessment", 250))
     )
-    for field, label, limit in fields:
-        text = " ".join(redact(report.get(field) or "").split())
+    def tidy(raw: str) -> str:
+        text = " ".join(redact(raw).split())
         text = re.sub(r"(?i)https?://\S+", "[link omitted]", text)
-        text = re.sub(r"\s*\(call_[\w-]+\)|\bcall_[\w-]+", "", text).strip()
+        return re.sub(r"\s*\(call_[\w-]+\)|\bcall_[\w-]+", "", text).strip()
+
+    for field, label, limit in fields:
+        text = tidy(report.get(field) or "")
         if not text or text.casefold() in seen:
             continue
         seen.add(text.casefold())
         if len(text) > limit:
             # Never cut a proposed action in half and omit its conditions.
             if field in ("recommendation", "remediation"):
-                text = "Review the full recommendation in the dashboard."
+                steps = [tidy(step) for step in _steps(report.get(field) or "")]
+                first = steps[0] if steps else ""
+                if first and len(first) <= limit - 60:
+                    rest = len(steps) - 1
+                    more = f"{rest} more step{'s' if rest != 1 else ''}" if rest else "Details"
+                    text = f"{first}\n{more} in the dashboard."
+                else:
+                    text = "Review the full recommendation in the dashboard."
             else:
                 text = text[:limit].rsplit(" ", 1)[0] + "…"
         if field == "conclusion" and confidence in ("high", "medium", "low"):
