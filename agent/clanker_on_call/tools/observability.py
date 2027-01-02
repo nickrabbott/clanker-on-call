@@ -4,14 +4,14 @@ import asyncio
 import re
 import time
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, JsonValue
 
 from clanker_on_call.services.errors import ServiceError
-from clanker_on_call.services.observability import GrafanaClient, LokiClient, LokiReader, PrometheusReader
+from clanker_on_call.services.observability import GrafanaClient, GrafanaReader, LokiClient, LokiReader, PrometheusReader
 from clanker_on_call.tools.registry import Arguments, ToolSpec
-from clanker_on_call.tools.sanitize import clean, fit
+from clanker_on_call.tools.sanitize import clean, fit, shape
 
 # Loki's default max_query_length is 721h. Stay inside it.
 MAX_RANGE = timedelta(days=30)
@@ -250,3 +250,45 @@ class PrometheusQueryTool:
             return {"error": str(error), **error.details}
         result["duration_ms"] = round((time.monotonic() - began) * 1000)
         return fit(clean(result, ()), self.budget, keep_end=False)
+
+
+class GrafanaGetArguments(Arguments):
+    path: str = Field(min_length=2, max_length=400, pattern=r"^(?:/[A-Za-z0-9 _.,:@'()&!+-]{1,200}){1,12}$",
+                      description="Path under /api, such as /prometheus/grafana/api/v1/rules (alert rules and "
+                                  "their state), /alertmanager/grafana/api/v2/alerts (firing alerts), /datasources, "
+                                  "/datasources/uid/{uid}/health, /search, /dashboards/uid/{uid} or /annotations.")
+    params: dict[Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,39}$")], str | int | bool] = Field(
+        default_factory=dict, max_length=12,
+        description="Query parameters the endpoint declares, such as {\"state\": \"firing\"}. "
+                    "A refused parameter lists the accepted ones.")
+    limit: int = Field(200, ge=1, le=1000, description="Items of a list to return.")
+    offset: int = Field(0, ge=0, description="Items of a list to skip, for paging.")
+    fields: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9_]{1,64}$")]] = Field(
+        default_factory=list, max_length=30, description="Top-level fields to keep in each item.")
+
+
+class GrafanaGetTool:
+    spec = ToolSpec(
+        name="grafana_get",
+        description=(
+            "Read Grafana's HTTP API with GET and a Viewer token: alert rules and their state, firing alerts and "
+            "silences, contact points and notification policies, data sources and their health, dashboards, "
+            "folders and annotations. Shows what is monitored and alerting, not the metrics or logs themselves: "
+            "read those with prometheus_query and loki_query. Only reviewed reads are allowed; secrets are redacted."
+        ),
+        input_model=GrafanaGetArguments,
+    )
+
+    def __init__(self, reader: GrafanaReader, budget: int):
+        self.reader = reader
+        self.budget = budget
+
+    async def execute(self, arguments: GrafanaGetArguments) -> JsonValue:
+        try:
+            result = await asyncio.to_thread(self.reader.read, arguments.path, arguments.params)
+        except ServiceError as error:
+            return clean({"error": str(error), **error.details}, (self.reader.token,))
+        if "error" in result:
+            return result
+        data = clean(result["data"], (self.reader.token,))
+        return shape(arguments.path, data, arguments.limit, arguments.offset, arguments.fields, self.budget)

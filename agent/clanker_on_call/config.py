@@ -19,7 +19,7 @@ from clanker_on_call.services.jellyfin import JellyfinClient, JellyfinExternal
 from clanker_on_call.services.nginx import NpmClient
 from clanker_on_call.services.calibre import CalibreWebClient
 from clanker_on_call.services.cloudflared import CloudflareTunnelClient
-from clanker_on_call.services.observability import GrafanaClient, LokiClient, LokiReader, PrometheusReader
+from clanker_on_call.services.observability import GrafanaClient, GrafanaReader, LokiClient, LokiReader, PrometheusReader
 from clanker_on_call.services.pihole import PiholeApi, PiholeDns
 from clanker_on_call.services.truenas import TrueNasClient
 from clanker_on_call.tools import truenas
@@ -38,7 +38,7 @@ from clanker_on_call.tools.jellyfin import (
 )
 from clanker_on_call.tools.nginx import NpmAdminHealthTool, NpmProxyHealthTool
 from clanker_on_call.tools.homelab import CalibreWebHealthTool, CloudflaredReadyTool
-from clanker_on_call.tools.observability import GrafanaHealthTool, LokiLabelsTool, LokiQueryTool, LokiReadyTool, PrometheusMetricsTool, PrometheusQueryTool
+from clanker_on_call.tools.observability import GrafanaGetTool, GrafanaHealthTool, LokiLabelsTool, LokiQueryTool, LokiReadyTool, PrometheusMetricsTool, PrometheusQueryTool
 from clanker_on_call.tools.pihole import PiholeDnsTool, PiholeStatsTool
 from clanker_on_call.tools.registry import Registry, Tool, ToolSpec
 from clanker_on_call.tools.ubuntu import READERS as UBUNTU_READERS, UbuntuReader
@@ -360,6 +360,9 @@ def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
     if grafana_origin := lan_origin("GRAFANA_URL"):
         grafana = GrafanaClient(grafana_origin)
         factories[GrafanaHealthTool.spec] = lambda: GrafanaHealthTool(grafana)
+        if grafana_token := get_setting("GRAFANA_TOKEN", ""):
+            dashboards = GrafanaReader(grafana_origin, grafana_token)
+            factories[GrafanaGetTool.spec] = lambda: GrafanaGetTool(dashboards, budget)
     if loki_origin := lan_origin("LOKI_URL"):
         loki = LokiClient(loki_origin)
         factories[LokiReadyTool.spec] = lambda: LokiReadyTool(loki)

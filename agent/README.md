@@ -156,6 +156,15 @@ Jellyfin serves at `/api-docs/openapi.json`, and each accepts only the query
 parameters that description declares. Endpoints that act, broadcast on the
 network or call third parties, return API keys, or stream media are refused.
 
+With `services.grafana.token` set to a Viewer service account token,
+`grafana_get` reads what Grafana knows about monitoring: alert rules and their
+state, firing alerts and silences, contact points, notification policies, data
+sources and their health, dashboards and annotations. Its reviewed reads in
+`services/grafana_reads.py` come from the description Grafana serves at
+`/public/api-merged.json`, plus the alert state reads that description leaves
+out. Endpoints that act, proxy to data sources or return credentials are
+refused, and `decrypt` is never accepted.
+
 ```bash
 ./dev tools list
 ./dev doctor

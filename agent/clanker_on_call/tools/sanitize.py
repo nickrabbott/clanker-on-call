@@ -68,3 +68,24 @@ def hide_secrets(value):
     if isinstance(value, list):
         return [hide_secrets(item) for item in value]
     return value
+
+
+def shape(path: str, data, limit: int, offset: int, fields: list[str], budget: int) -> dict:
+    """Page a list, or a {"Items": [...]} wrapper, keep chosen fields and fit the result to the budget."""
+    items, total = None, None
+    if isinstance(data, list):
+        items, total = data, len(data)
+    elif isinstance(data, dict) and isinstance(data.get("Items"), list):
+        items, total = data["Items"], data.get("TotalRecordCount", len(data["Items"]))
+    if items is None:
+        if fields and isinstance(data, dict):
+            data = {k: data[k] for k in fields if k in data}
+        return fit({"path": path, "result": data}, budget, keep_end=False)
+    page = items[offset:offset + limit]
+    if fields:
+        page = [{k: item[k] for k in fields if k in item} if isinstance(item, dict) else item for item in page]
+    output = {"path": path, "total": total, "offset": offset, "items": page, "more": offset + len(page) < len(items)}
+    fitted = fit(output, budget, keep_end=False)
+    if isinstance(fitted.get("items"), list) and not fitted["items"] and page:
+        fitted["hint"] = "Each item is larger than the result limit. Ask for fewer fields with fields."
+    return fitted

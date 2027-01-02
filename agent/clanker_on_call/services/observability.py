@@ -17,8 +17,11 @@ import urllib.request
 from datetime import UTC, datetime
 from urllib.error import HTTPError
 
+from . import grafana_reads
 from .errors import ServiceError
 from .http import open_response
+from .reviewed import ReviewedReads
+from clanker_on_call.tools.sanitize import hide_secrets
 
 LIMIT = 64 * 1024
 TIMEOUT_SECONDS = 5
@@ -266,3 +269,44 @@ class PrometheusReader:
                       for item in result if isinstance(item, dict)]
             return {"type": "range", "step_seconds": step, "series": series, "count": len(series)}
         raise ServiceError(f"Unsupported Prometheus result type {kind!r}")
+
+
+def _grafana_error(error: HTTPError) -> dict:
+    # Grafana explains refusals in JSON, such as a missing permission. It names the action, not data.
+    try:
+        data = json.loads(error.read(4000))
+        text = data.get("message") if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return {}
+    return {"reason": " ".join(str(text).split())[:300]} if text else {}
+
+
+GRAFANA_READS = ReviewedReads(
+    grafana_reads.ALLOWED, grafana_reads.ACTIONS, grafana_reads.CREDENTIALS, grafana_reads.MEDIA,
+    "/prometheus/grafana/api/v1/rules, /alertmanager/grafana/api/v2/alerts, /datasources, "
+    "/datasources/uid/{uid}/health, /search, /dashboards/uid/{uid}, /annotations, /v1/provisioning/alert-rules, "
+    "/v1/provisioning/contact-points and /health")
+
+
+class GrafanaReader:
+    """Reviewed GET reads of Grafana's HTTP API with a Viewer service account token."""
+
+    def __init__(self, origin: str, token: str):
+        self.origin = origin
+        self.token = token
+
+    def read(self, path: str, params: dict) -> dict:
+        if reason := GRAFANA_READS.refusal(path, params):
+            return {"error": reason, "code": "refused"}
+        query = urllib.parse.urlencode({k: str(v).lower() if type(v) is bool else v for k, v in params.items()})
+        url = f"{self.origin}/api{urllib.parse.quote(path, safe='/:@,()&!+')}" + (f"?{query}" if query else "")
+        request = urllib.request.Request(url, headers={"Authorization": f"Bearer {self.token}",
+                                                       "Accept": "application/json"})
+        with open_response(request, "Grafana", timeout=QUERY_TIMEOUT_SECONDS, error_details=_grafana_error) as response:
+            body = response.read(QUERY_LIMIT + 1)
+        if len(body) > QUERY_LIMIT:
+            return {"error": "Grafana response too large; add parameters or read a narrower path"}
+        try:
+            return {"data": hide_secrets(json.loads(body))}
+        except (ValueError, RecursionError):
+            raise ServiceError("Invalid response from Grafana") from None

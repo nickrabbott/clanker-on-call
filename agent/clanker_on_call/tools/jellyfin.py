@@ -11,7 +11,7 @@ from pydantic import Field, JsonValue, field_validator
 from clanker_on_call.services.errors import ServiceError
 from clanker_on_call.services.jellyfin import JellyfinClient, JellyfinExternal
 from clanker_on_call.tools.registry import Arguments, ToolSpec
-from clanker_on_call.tools.sanitize import clean, fit
+from clanker_on_call.tools.sanitize import clean, fit, shape
 from clanker_on_call.tools.xmltv import guide_coverage
 
 
@@ -186,22 +186,4 @@ class JellyfinGetTool:
             output = {"path": values["path"], **data}
             return fit(output, self.budget, keep_end=True)
         # Jellyfin wraps most lists as {"Items": [...], "TotalRecordCount": n}.
-        items, total = None, None
-        if isinstance(data, list):
-            items, total = data, len(data)
-        elif isinstance(data, dict) and isinstance(data.get("Items"), list):
-            items, total = data["Items"], data.get("TotalRecordCount", len(data["Items"]))
-        if items is None:
-            if fields and isinstance(data, dict):
-                data = {k: data[k] for k in fields if k in data}
-            return fit({"path": values["path"], "result": data}, self.budget, keep_end=False)
-        start = values["offset"]
-        page = items[start:start + values["limit"]]
-        if fields:
-            page = [{k: item[k] for k in fields if k in item} if isinstance(item, dict) else item for item in page]
-        output = {"path": values["path"], "total": total, "offset": start, "items": page,
-                  "more": start + len(page) < len(items)}
-        fitted = fit(output, self.budget, keep_end=False)
-        if isinstance(fitted.get("items"), list) and not fitted["items"] and page:
-            fitted["hint"] = "Each item is larger than the result limit. Ask for fewer fields with fields."
-        return fitted
+        return shape(values["path"], data, values["limit"], values["offset"], fields, self.budget)

@@ -59,7 +59,7 @@ class Jellyfin(BaseHTTPRequestHandler):
 def jellyfin():
     Jellyfin.requests = []
     server = ThreadingHTTPServer(("127.0.0.1", 0), Jellyfin)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
     yield JellyfinClient("127.0.0.1", server.server_port, KEY)
     server.shutdown()
 

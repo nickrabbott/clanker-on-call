@@ -114,6 +114,7 @@
 
 [services.grafana]
 # url = "http://192.0.2.7:3000"
+# token = { file = "grafana_token" }   # Viewer service account token, for grafana_get
 
 [services.loki]
 # url = "http://192.0.2.7:3100"
