@@ -90,7 +90,7 @@ service to see its tool names. All controls on this page are for viewing.
 
 From this directory, run `npm run build` and then `node screenshots.mjs`
 with Chrome installed. The script previews the compiled app on loopback
-port 5197, intercepts API requests with illustrative data and writes four
+port 5197, intercepts API requests with illustrative data and writes five
 PNGs to `docs/screenshots/`. It does not need a running agent.
 
 The Maintenance page polls the cached TrueNAS inventory at

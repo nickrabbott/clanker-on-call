@@ -664,6 +664,8 @@ test('narrative reports render a safe subset of Markdown', async ({ page }) => {
   await expect(report.locator('strong', { hasText: 'succeeded' })).toBeVisible()
   await expect(report.locator('ul > li')).toHaveCount(2)
   await expect(report.locator('ol > li')).toHaveCount(2)
+  await expect(report.locator('ol')).toHaveCSS('list-style-type', 'decimal')
+  await expect(report.locator('ul')).toHaveCSS('list-style-type', 'disc')
   // No raw HTML, no images and no clickable links from model output.
   await expect(report.locator('img, script')).toHaveCount(0)
   await expect(report.locator('a')).toHaveCount(0)
