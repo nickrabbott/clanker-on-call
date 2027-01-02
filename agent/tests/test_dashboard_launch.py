@@ -217,3 +217,31 @@ def test_remote_dashboards_cannot_ask_without_access(server):
                                          headers={"origin": "https://ops.example.org"})
             assert response.status_code == 403
     asyncio.run(run())
+
+
+def test_manual_investigations_stay_read_only(server, monkeypatch):
+    """Every remediation switch on: a manual investigation still gets only read tools and the read policy."""
+    runtime, path = server
+    runtime.daily, runtime.interval, runtime.auto = 5, 3600, True
+    runtime.allow_refresh = runtime.allow_redeploy = True
+    runtime.vm_starts = ("ubuntu",)
+    model = ScriptedModel(
+        Turn((ToolCall("a", "get_export_status", {}),), 2, 3),
+        Turn(Outcome(StopReason.COMPLETED, Report(conclusion="Read only", confidence="high", narrative="Read.",
+                                                  remediation="- Nothing.", evidence_ids=["a"])), 4, 5),
+    ) 
+    origin = "http://127.0.0.1:8080"
+
+    async def run():
+        transport = httpx2.ASGITransport(app=dashboard(runtime, local=True))
+        async with httpx2.AsyncClient(transport=transport, base_url=origin, headers={"origin": origin}) as client:
+            started = await client.post("/api/investigations", json={"request_id": str(uuid4()),
+                                                                     "question": "Restart Jellyfin and refresh the guide"})
+            assert started.status_code == 202
+
+    with patch("clanker_on_call.runtime.AsyncAnthropic"), patch(
+            "clanker_on_call.runtime.AnthropicModel", return_value=model):
+        asyncio.run(run())
+    offered = {spec.name for spec in model.requests[0][1]}
+    assert offered == {"get_export_status"}
+    assert not offered & {"refresh_jellyfin_guide", "redeploy_jellyfin", "start_truenas_vm"}

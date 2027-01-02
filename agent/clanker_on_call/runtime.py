@@ -164,6 +164,9 @@ class Runtime:
 
         try:
             tools, policy = self.tools, GuideReads()
+            # Only automatic investigations of a monitored incident may receive an action tool. Manual
+            # investigations, launched by a person from the dashboard or the command line, always stay
+            # read-only, including once supervised actions arrive. test_manual_investigations_stay_read_only.
             if reserved and incident_id and incident.source == "monitor" and self.auto:
                 action = None
                 if self.allow_refresh and incident.resource == "jellyfin-guide":

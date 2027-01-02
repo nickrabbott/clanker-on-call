@@ -9,8 +9,9 @@ const examples = [
   'Give me a health review of the homelab',
 ]
 
-// Starts a free-form, read-only investigation, like investigate "..." on the command line. The server
-// applies the same access check, daily limit and one-at-a-time rule as launching from an incident.
+// Starts a manual investigation: triggered by a person, not by a failed check, like investigate "..." on
+// the command line. Manual investigations are always read-only. The server applies the same access check,
+// daily limit and one-at-a-time rule as launching from an incident.
 export function AskInvestigation() {
   const navigate = useNavigate()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -55,12 +56,12 @@ export function AskInvestigation() {
   }
 
   return (
-    <div className="panel inset ask">
-      <p>Ask Clanker-on-call to look into anything in the homelab. It reads, never changes anything.</p>
+    <div className="ask">
       <Button className="bg-primary text-primary-foreground" onClick={open}>
         <MessageSquarePlus size={15} />
-        New investigation
+        Launch investigation
       </Button>
+      <p>Ask Clanker-on-call to perform a read-only investigation into anything in the homelab.</p>
       <dialog
         ref={dialog}
         aria-labelledby="ask-title"
@@ -69,7 +70,7 @@ export function AskInvestigation() {
         }}
       >
         <form onSubmit={submit}>
-          <h2 id="ask-title">Ask Clanker-on-call</h2>
+          <h2 id="ask-title">Launch investigation</h2>
           <p>
             A read-only investigation across the homelab's logs, metrics and services. It uses model
             quota and may send a Slack notification.

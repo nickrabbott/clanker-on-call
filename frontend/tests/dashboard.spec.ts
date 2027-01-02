@@ -684,8 +684,8 @@ test('the investigations page starts a free-form investigation when launching is
   // Between the page heading and the list of runs.
   expect(await heading.evaluate((h, p) => !!(h.compareDocumentPosition(p!) & Node.DOCUMENT_POSITION_FOLLOWING),
     await panel.elementHandle())).toBe(true)
-  await panel.getByRole('button', { name: 'New investigation' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Ask Clanker-on-call' })
+  await panel.getByRole('button', { name: 'Launch investigation' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Launch investigation' })
   await expect(dialog).toBeVisible()
   await dialog.getByLabel('What should it look into?').fill('Web pages feel slow to load on the LAN')
   await dialog.getByRole('button', { name: 'Investigate' }).click()
@@ -699,8 +699,8 @@ test('refusals stay in the dialog and the panel hides without launch access', as
   await page.route('**/api/investigations', (route) =>
     route.fulfill({ status: 409, json: { error: 'Another investigation is running. Try again when it finishes.' } }))
   await page.goto('/investigations')
-  await page.getByRole('button', { name: 'New investigation' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Ask Clanker-on-call' })
+  await page.getByRole('button', { name: 'Launch investigation' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Launch investigation' })
   await dialog.getByLabel('What should it look into?').fill('Check DNS')
   await dialog.getByRole('button', { name: 'Investigate' }).click()
   await expect(dialog.getByRole('alert')).toHaveText('Another investigation is running. Try again when it finishes.')
@@ -709,5 +709,5 @@ test('refusals stay in the dialog and the panel hides without launch access', as
   await page.route('**/api/status', (route) => route.fulfill({ json: { ...snapshot, can_ask: false } }))
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Investigations', level: 1 })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'New investigation' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Launch investigation' })).toHaveCount(0)
 })
