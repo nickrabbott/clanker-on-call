@@ -503,7 +503,7 @@ CONTEXT_LIMIT = 24 * 1024
 
 
 def homelab_context() -> tuple[str, list[str]]:
-    """The context files' text in name order, and any problems. Empty text when none are configured or found."""
+    """homelab.md, then the other context files in name order, and any problems. Empty text when none are configured or found."""
     setting = get_setting("CLANKER_CONTEXT_DIR", "")
     if not setting:
         return "", []
@@ -511,7 +511,8 @@ def homelab_context() -> tuple[str, list[str]]:
     if not directory.is_dir():
         return "", [f"clanker.context_dir {directory} is not a directory"]
     parts, problems, size = [], [], 0
-    for path in sorted(directory.glob("*.md")):
+    # The overview comes first; service files follow in name order.
+    for path in sorted(directory.glob("*.md"), key=lambda path: (path.name != "homelab.md", path.name)):
         try:
             text = path.read_text(encoding="utf-8").strip()
         except (OSError, UnicodeDecodeError) as error:

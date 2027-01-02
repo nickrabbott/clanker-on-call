@@ -137,7 +137,7 @@ shortened to the newest lines when large, and secret-looking values are
 redacted. Whatever Promtail ships becomes visible without code changes.
 
 With `clanker.context_dir` set, every Markdown file in that directory is sent
-with each investigation, in name order, up to 24 KiB: who operates the
+with each investigation, `homelab.md` first and the rest in name order, up to 24 KiB: who operates the
 homelab, what runs where, what depends on what, where logs and metrics live and
 what is intended. The files are read per run, so edits apply without a restart.
 Without the setting or the files, investigations run as before; doctor reports

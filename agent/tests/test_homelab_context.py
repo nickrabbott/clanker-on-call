@@ -46,3 +46,10 @@ def test_context_reaches_the_instructions_only_when_present():
     mapped = build_context(incident, (), homelab="### homelab\n\nNick is the only operator.\n")
     assert "Homelab context" not in plain.instructions
     assert mapped.instructions.endswith("Nick is the only operator.\n") and "can be out of date" in mapped.instructions
+
+
+def test_the_overview_comes_first(context_dir):
+    (context_dir / "grafana.md").write_text("Dashboards.\n")
+    (context_dir / "homelab.md").write_text("Overview.\n")
+    text, _ = homelab_context()
+    assert text.index("### homelab") < text.index("### grafana")
