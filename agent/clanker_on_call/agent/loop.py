@@ -1,6 +1,7 @@
 """One bounded investigation using the granted capabilities."""
 
 import asyncio
+import json
 import logging
 import re
 import time
@@ -13,7 +14,18 @@ from clanker_on_call.incidents.models import Incident
 from clanker_on_call.policies.permissions import Policy
 from clanker_on_call.tools.dispatcher import dispatch
 from clanker_on_call.tools.evidence import snapshot
-from clanker_on_call.tools.registry import Observation, Registry
+from clanker_on_call.tools.registry import Observation, Registry, ToolCall
+from clanker_on_call.tools.sanitize import clean
+
+# Enough to see what was asked, such as a path, query or time range, without storing large model output.
+ARGUMENTS_LIMIT = 600
+
+
+def asked(call: ToolCall, secrets: tuple[str, ...]) -> dict | str:
+    """The call's arguments, redacted, or the start of their JSON when they are large."""
+    arguments = clean(call.arguments, secrets)
+    text = json.dumps(arguments, ensure_ascii=False)
+    return arguments if len(text) <= ARGUMENTS_LIMIT else text[:ARGUMENTS_LIMIT] + " …"
 
 
 async def investigate(
@@ -78,6 +90,7 @@ async def investigate(
                     trace({**({"evidence": evidence} if evidence else {}),
                            "read_failed": failed,
                            "tool": call.name if call.name in registry else "unknown",
+                           **({"arguments": asked(call, secrets)} if call.name in registry and call.arguments else {}),
                            "id": call.id, "error": observation.error if call.name in registry else "Unknown tool",
                            "truncated": observation.truncated,
                            "ms": round(1000 * (time.monotonic() - start))})
