@@ -111,6 +111,8 @@
 # tls_server_name = "media.example.com"
 # tls_port = 443
 # cert_min_days = 14
+# email = "agent@example.invalid"      # an NPM user whose permissions are all View, for npm_get
+# password = { file = "npm_password" }
 
 [services.grafana]
 # url = "http://192.0.2.7:3000"

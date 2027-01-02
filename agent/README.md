@@ -165,6 +165,14 @@ sources and their health, dashboards and annotations. Its reviewed reads in
 out. Endpoints that act, proxy to data sources or return credentials are
 refused, and `decrypt` is never accepted.
 
+With `services.npm.email` and `password` set for a user whose permissions are
+all View, `npm_get` reads Nginx Proxy Manager: proxy, redirection and 404
+hosts, streams, certificates, access lists, settings, the audit log, host
+statistics and nginx logs through `/logs/tail`. It logs in with a fixed request,
+then makes only the reviewed GETs in `services/npm_reads.py`, built from the
+description NPM serves at `/api/schema`. Certificate downloads and tokens are
+refused; DNS provider credentials and access list passwords are redacted.
+
 ```bash
 ./dev tools list
 ./dev doctor

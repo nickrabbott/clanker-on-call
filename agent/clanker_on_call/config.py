@@ -16,7 +16,7 @@ from clanker_on_call.monitoring.scheduler import Schedule
 from clanker_on_call.settings_file import SettingsFileError, describe, file_reason, file_settings
 from clanker_on_call.services.hdhomerun import HdHomerunClient
 from clanker_on_call.services.jellyfin import JellyfinClient, JellyfinExternal
-from clanker_on_call.services.nginx import NpmClient
+from clanker_on_call.services.nginx import NpmClient, NpmReader
 from clanker_on_call.services.calibre import CalibreWebClient
 from clanker_on_call.services.cloudflared import CloudflareTunnelClient
 from clanker_on_call.services.observability import GrafanaClient, GrafanaReader, LokiClient, LokiReader, PrometheusReader
@@ -36,7 +36,7 @@ from clanker_on_call.tools.jellyfin import (
     JellyfinRecordingsTool,
     JellyfinRefreshStatusTool,
 )
-from clanker_on_call.tools.nginx import NpmAdminHealthTool, NpmProxyHealthTool
+from clanker_on_call.tools.nginx import NpmAdminHealthTool, NpmGetTool, NpmProxyHealthTool
 from clanker_on_call.tools.homelab import CalibreWebHealthTool, CloudflaredReadyTool
 from clanker_on_call.tools.observability import GrafanaGetTool, GrafanaHealthTool, LokiLabelsTool, LokiQueryTool, LokiReadyTool, PrometheusMetricsTool, PrometheusQueryTool
 from clanker_on_call.tools.pihole import PiholeDnsTool, PiholeStatsTool
@@ -387,6 +387,9 @@ def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
         factories[NpmAdminHealthTool.spec] = lambda: NpmAdminHealthTool(npm)
         if npm.server_name:
             factories[NpmProxyHealthTool.spec] = lambda: NpmProxyHealthTool(npm)
+        if (npm_email := get_setting("NPM_EMAIL", "")) and (npm_password := get_setting("NPM_PASSWORD", "")):
+            proxies = NpmReader(npm.ip, npm.admin_port, npm_email, npm_password)
+            factories[NpmGetTool.spec] = lambda: NpmGetTool(proxies, budget)
     if include_xmltv():
         factories[XmltvCoverageTool.spec] = lambda: XmltvCoverageTool(
             XMLTVFile(get_setting("XMLTV_PATH")), tuple(load_guide_channels())

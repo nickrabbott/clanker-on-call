@@ -44,6 +44,8 @@ class GuideReads:
         "ubuntu_resolve",
         # Grafana API, GET only with a Viewer token. Reviewed reads in services/grafana_reads.py.
         "grafana_get",
+        # Nginx Proxy Manager API, GET only after a fixed login. Reviewed reads in services/npm_reads.py.
+        "npm_get",
         # Jellyfin API, GET only. Reviewed reads and parameters in services/jellyfin_reads.py.
         "jellyfin_get",
         # TrueNAS REST, GET only. Credential endpoints refused and secret fields redacted in the client.
