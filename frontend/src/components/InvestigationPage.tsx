@@ -1,3 +1,4 @@
+import { Markdown } from './Markdown'
 import { Link } from 'react-router'
 import { useRecord, type Investigation, type Call } from '../useSnapshot'
 import { local, serviceName } from '../display'
@@ -92,7 +93,7 @@ export function InvestigationPage({ id }: { id: string }) {
                 text && (
                   <div key={label}>
                     <h2>{label}</h2>
-                    <p className="prose">{text}</p>
+                    <Markdown text={text} />
                   </div>
                 ),
             )

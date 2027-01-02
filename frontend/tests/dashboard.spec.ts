@@ -623,3 +623,50 @@ test('Jellyfin review leaves the grid in place and dismisses without a decision'
   await expect(modal).toBeHidden()
   expect(calls).toEqual(['preview', 'preview'])
 })
+
+test('narrative reports render a safe subset of Markdown', async ({ page }) => {
+  let alerted = false
+  page.on('dialog', async (dialog) => {
+    alerted = true
+    await dialog.dismiss()
+  })
+  const narrative = [
+    '## Incident account',
+    '',
+    'At 01:10 the export ran `run.sh` and **succeeded**.',
+    '',
+    '- First finding',
+    '- Second finding',
+    '',
+    '<img src=x onerror=alert(1)><script>alert(2)</script>',
+    '',
+    'See [the log](https://example.invalid/phish) for details.',
+  ].join('\n')
+  await page.route('**/api' + runPath, (route) =>
+    route.fulfill({
+      json: {
+        ...run,
+        report: {
+          conclusion: 'The export is healthy.',
+          confidence: 'medium',
+          narrative,
+          remediation: '1. Check the file.\n2. Recheck after the next run.',
+          evidence_ids: ['call-1'],
+        },
+      },
+    }),
+  )
+  await page.goto(runPath)
+  const report = page.locator('.report')
+  // The model's heading sits below the page's own section heading.
+  await expect(report.getByRole('heading', { name: 'Incident account', level: 3 })).toBeVisible()
+  await expect(report.locator('code', { hasText: 'run.sh' })).toBeVisible()
+  await expect(report.locator('strong', { hasText: 'succeeded' })).toBeVisible()
+  await expect(report.locator('ul > li')).toHaveCount(2)
+  await expect(report.locator('ol > li')).toHaveCount(2)
+  // No raw HTML, no images and no clickable links from model output.
+  await expect(report.locator('img, script')).toHaveCount(0)
+  await expect(report.locator('a')).toHaveCount(0)
+  await expect(report.getByText('the log')).toBeVisible()
+  expect(alerted).toBe(false)
+})

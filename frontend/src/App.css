@@ -682,6 +682,56 @@ body:has(.maintenance-dialog[open]) {
 }
 
 /* Narrative reports are Markdown. Keep their line breaks and lists readable. */
-.report .prose {
-  white-space: pre-wrap;
+.report .markdown > :first-child {
+  margin-top: 0;
+}
+
+.report .markdown p,
+.report .markdown ul,
+.report .markdown ol,
+.report .markdown blockquote,
+.report .markdown pre {
+  margin: 0.5rem 0;
+}
+
+.report .markdown ul,
+.report .markdown ol {
+  padding-left: 1.4rem;
+}
+
+.report .markdown li + li {
+  margin-top: 0.3rem;
+}
+
+.report .markdown h3,
+.report .markdown h4,
+.report .markdown h5 {
+  margin: 1rem 0 0.35rem;
+  font-size: 1rem;
+}
+
+.report .markdown code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.88em;
+  padding: 0.05rem 0.3rem;
+  border-radius: 4px;
+  background: rgba(127, 127, 127, 0.15);
+  overflow-wrap: anywhere;
+}
+
+.report .markdown pre {
+  padding: 0.6rem 0.75rem;
+  border-radius: 6px;
+  background: rgba(127, 127, 127, 0.12);
+  overflow-x: auto;
+}
+
+.report .markdown pre code {
+  padding: 0;
+  background: none;
+}
+
+.report .markdown blockquote {
+  padding-left: 0.75rem;
+  border-left: 3px solid rgba(127, 127, 127, 0.4);
 }
