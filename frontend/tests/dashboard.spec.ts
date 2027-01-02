@@ -199,7 +199,7 @@ test('list routes show linked records and work after reload', async ({ page }) =
     await page.reload()
     await expect(page.getByRole('heading', { name: label, level: 1 })).toBeVisible()
   }
-  await page.locator('a.record').click()
+  await page.locator('a.run').click()
   await expect(page).toHaveURL(runPath)
 })
 
@@ -671,7 +671,7 @@ test('narrative reports render a safe subset of Markdown', async ({ page }) => {
   expect(alerted).toBe(false)
 })
 
-test('the investigations page starts a free-form investigation when launching is allowed', async ({ page }) => {
+test('the investigations page launches a read-only investigation from the composer', async ({ page }) => {
   let posted: { question?: string; request_id?: string } = {}
   await page.route('**/api/status', (route) => route.fulfill({ json: { ...snapshot, can_ask: true } }))
   await page.route('**/api/investigations', async (route) => {
@@ -679,35 +679,57 @@ test('the investigations page starts a free-form investigation when launching is
     return route.fulfill({ status: 202, json: { id: runId } })
   })
   await page.goto('/investigations')
-  const heading = page.getByRole('heading', { name: 'Investigations', level: 1 })
-  const panel = page.locator('.ask')
-  // Between the page heading and the list of runs.
-  expect(await heading.evaluate((h, p) => !!(h.compareDocumentPosition(p!) & Node.DOCUMENT_POSITION_FOLLOWING),
-    await panel.elementHandle())).toBe(true)
-  await panel.getByRole('button', { name: 'Launch investigation' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Launch investigation' })
-  await expect(dialog).toBeVisible()
-  await dialog.getByLabel('What should it look into?').fill('Web pages feel slow to load on the LAN')
-  await dialog.getByRole('button', { name: 'Investigate' }).click()
+  const box = page.getByRole('textbox', { name: 'What would you like Clanker to investigate?' })
+  const launch = page.getByRole('button', { name: 'Launch investigation' })
+  await expect(page.getByText('Read-only')).toBeVisible()
+  await expect(launch).toBeDisabled()
+  // A preset fills the box and never launches by itself.
+  await page.getByRole('button', { name: 'Check storage health' }).click()
+  await expect(box).toHaveValue(/^Check storage health: pools, disks/)
+  expect(posted).toEqual({})
+  await box.fill('Web pages feel slow to load on the LAN')
+  await launch.click()
   await expect(page).toHaveURL(runPath)
   expect(posted.question).toBe('Web pages feel slow to load on the LAN')
   expect(posted.request_id).toMatch(/^[0-9a-f-]{36}$/)
 })
 
-test('refusals stay in the dialog and the panel hides without launch access', async ({ page }) => {
+test('launch refusals show under the box and the composer hides without launch access', async ({ page }) => {
   await page.route('**/api/status', (route) => route.fulfill({ json: { ...snapshot, can_ask: true } }))
   await page.route('**/api/investigations', (route) =>
     route.fulfill({ status: 409, json: { error: 'Another investigation is running. Try again when it finishes.' } }))
   await page.goto('/investigations')
+  await page.getByRole('textbox', { name: 'What would you like Clanker to investigate?' }).fill('Check DNS')
   await page.getByRole('button', { name: 'Launch investigation' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Launch investigation' })
-  await dialog.getByLabel('What should it look into?').fill('Check DNS')
-  await dialog.getByRole('button', { name: 'Investigate' }).click()
-  await expect(dialog.getByRole('alert')).toHaveText('Another investigation is running. Try again when it finishes.')
+  await expect(page.getByRole('alert')).toHaveText('Another investigation is running. Try again when it finishes.')
   await expect(page).toHaveURL('/investigations')
 
   await page.route('**/api/status', (route) => route.fulfill({ json: { ...snapshot, can_ask: false } }))
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Investigations', level: 1 })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Launch investigation' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Recent investigations' })).toBeVisible()
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+})
+
+test('tabs separate manual and incident-driven investigations and survive reload', async ({ page }) => {
+  const monitored = { ...run, id: '33333333-3333-4333-8333-333333333333', source: 'monitor', state: 'running',
+    incident_check: 'ubuntu-host', summary: 'Investigate ubuntu-host' }
+  const asked = { ...run, id: '44444444-4444-4444-8444-444444444444', source: 'manual', incident_id: null,
+    incident_check: null, summary: 'Web pages feel slow to load on the LAN', at: now - 28 * 60 }
+  await page.route('**/api/status', (route) => route.fulfill({ json: { ...snapshot, runs: [asked, monitored] } }))
+  await page.goto('/investigations')
+  const rows = page.locator('a.run')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText('Web pages feel slow to load on the LAN')
+  await expect(rows.first()).toContainText('Manual')
+  await expect(rows.first()).toContainText('28 minutes ago')
+  await expect(rows.nth(1)).toContainText('Incident-driven')
+  await expect(rows.nth(1).locator('.run-status')).toHaveText('Investigating')
+  await page.getByRole('tab', { name: 'Incident-driven' }).click()
+  await expect(rows).toHaveCount(1)
+  await page.reload()
+  await expect(page.getByRole('tab', { name: 'Incident-driven' })).toHaveAttribute('aria-selected', 'true')
+  await expect(rows).toHaveCount(1)
+  await page.getByRole('tab', { name: 'Manual' }).click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('Web pages feel slow')
 })

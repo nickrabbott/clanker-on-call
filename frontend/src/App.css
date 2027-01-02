@@ -736,19 +736,197 @@ body:has(.maintenance-dialog[open]) {
   border-left: 3px solid rgba(127, 127, 127, 0.4);
 }
 
-.ask {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  margin: 0.75rem 0 1rem;
-}
-
-.ask > p {
-  margin: 0;
-}
-
 dialog .hint {
   margin-top: 0.25rem;
   font-size: 0.85em;
   opacity: 0.75;
+}
+
+/* Investigations page: composer, presets, filter tabs and run rows. */
+.composer {
+  margin: 1rem 0 0.9rem;
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: var(--color-card);
+}
+
+.composer textarea {
+  width: 100%;
+  min-height: 92px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-card) 80%, black);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+
+.composer textarea:focus {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 60%, transparent);
+  outline-offset: 1px;
+}
+
+.composer [role='alert'] {
+  margin: 0.5rem 0 0;
+}
+
+.composer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 12px;
+}
+
+.read-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-muted-foreground);
+}
+
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 1.6rem;
+}
+
+.presets button {
+  padding: 7px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.presets button:hover {
+  background: var(--color-card);
+}
+
+h2.recent {
+  margin: 0 0 0.7rem;
+}
+
+.tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 1rem;
+}
+
+.tabs button {
+  padding: 6px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-muted-foreground);
+  font: inherit;
+  cursor: pointer;
+}
+
+.tabs button[aria-selected='true'] {
+  background: color-mix(in srgb, var(--color-card) 60%, #2a2a2a);
+  color: inherit;
+}
+
+.runs .run {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 14px;
+  align-items: center;
+  padding: 18px;
+  color: inherit;
+  border-top: 1px solid var(--color-border);
+}
+
+.runs .run:first-child {
+  border-top: 0;
+}
+
+.runs .run:hover {
+  background: #192731;
+}
+
+.runs .run > svg:first-child {
+  color: var(--color-muted-foreground);
+}
+
+.runs .run strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.run-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  color: var(--color-muted-foreground);
+}
+
+.run-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 8px;
+  background: #263038;
+  color: #d5dde3;
+  font-size: 0.9em;
+}
+
+.run-kind[data-kind='incident'] {
+  background: #2f2547;
+  color: #c4a8ff;
+}
+
+.run-status {
+  padding: 3px 11px;
+  border-radius: 999px;
+  font-size: 0.92em;
+  white-space: nowrap;
+  background: #263038;
+  color: #d5dde3;
+}
+
+.run-status[data-state='completed'] {
+  background: #13321f;
+  color: #4ade80;
+}
+
+.run-status[data-state='running'] {
+  background: #132a44;
+  color: #60a5fa;
+}
+
+.run-status:is([data-state='inconclusive'], [data-state='budget_exhausted']) {
+  background: #3a2e12;
+  color: #fbbf24;
+}
+
+.run-status[data-state='error'] {
+  background: #3b1717;
+  color: #f87171;
+}
+
+@media (max-width: 640px) {
+  .composer-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .runs .run {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .runs .run > svg:last-child {
+    display: none;
+  }
 }
