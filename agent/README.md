@@ -120,7 +120,13 @@ credentials. Grafana's `/api/health` passes when its database is `ok`, and a
 a 503 fails without forwarding Loki's reason text. Other HTTP errors,
 timeouts and unrecognized responses yield UNKNOWN. HTTPS origins are verified
 against the system trust store. These checks do not test dashboards, data
-sources, alerting or whether log shippers are sending data.
+sources or alerting.
+
+Shippers fail silently: logs and metrics just stop, which looks like a quiet
+system. With Loki set, `logs-fresh` fails when a log job seen in the last day
+has sent nothing for an hour. With `services.prometheus.url` set, `prometheus`
+checks `/-/ready`, and `metrics-fresh` fails when a host that sent metrics in
+the last hour has sent none for five minutes, or no host reports at all.
 
 With `services.loki.url` set, investigations can also read Loki's logs.
 `loki_labels` lists the labels and values of the streams Loki received, so the

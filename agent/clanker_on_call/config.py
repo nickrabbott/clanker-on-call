@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, PositiveInt
 
 from clanker_on_call.monitoring.checks.export import ExportCheck
 from clanker_on_call.monitoring.checks.guide import GuideCheck
-from clanker_on_call.monitoring.checks.health import CalibreWebProbe, CloudflaredProbe, GrafanaProbe, HdHomerunProbe, JellyfinProbe, LokiProbe, NpmAdminProbe, PiholeBlockingProbe, PiholeDnsProbe, NpmProxyProbe, TrueNasPoolsProbe, TrueNasProbe, UbuntuHostProbe, UbuntuMcpProbe, TrueNasVmsProbe
+from clanker_on_call.monitoring.checks.health import CalibreWebProbe, CloudflaredProbe, GrafanaProbe, HdHomerunProbe, JellyfinProbe, LogsFreshProbe, LokiProbe, MetricsFreshProbe, PrometheusProbe, NpmAdminProbe, PiholeBlockingProbe, PiholeDnsProbe, NpmProxyProbe, TrueNasPoolsProbe, TrueNasProbe, UbuntuHostProbe, UbuntuMcpProbe, TrueNasVmsProbe
 from clanker_on_call.monitoring.checks.runner import Check
 from clanker_on_call.monitoring.scheduler import Schedule
 from clanker_on_call.settings_file import SettingsFileError, describe, file_reason, file_settings
@@ -48,7 +48,7 @@ from clanker_on_call.tools.xmltv import ExportLogsTool, UbuntuHostTool, XmltvCov
 DEFAULT_DAILY_RUNS = "20"
 CONFIRMATION_SECONDS = {
     "ubuntu-mcp": 30, "ubuntu-host": 60, "truenas-vms": 30,
-    "jellyfin": 15, "jellyfin-external": 15, "truenas": 30, "truenas-pools": 60, "hdhomerun": 15, "npm-admin": 30, "npm-proxy": 15, "grafana": 30, "loki": 30, "cloudflared": 15, "calibre-web": 30, "pihole": 15, "pihole-blocking": 60, "export": 30, "xmltv-file": 60, "jellyfin-guide": 60,
+    "jellyfin": 15, "jellyfin-external": 15, "truenas": 30, "truenas-pools": 60, "hdhomerun": 15, "npm-admin": 30, "npm-proxy": 15, "grafana": 30, "loki": 30, "prometheus": 30, "metrics-fresh": 60, "logs-fresh": 60, "cloudflared": 15, "calibre-web": 30, "pihole": 15, "pihole-blocking": 60, "export": 30, "xmltv-file": 60, "jellyfin-guide": 60,
 }
 
 
@@ -436,6 +436,10 @@ def load_checks() -> list[Check]:
         checks.append(GrafanaProbe(GrafanaClient(grafana_origin)))
     if loki_origin := lan_origin("LOKI_URL"):
         checks.append(LokiProbe(LokiClient(loki_origin)))
+        checks.append(LogsFreshProbe(LokiReader(loki_origin)))
+    if prometheus_origin := lan_origin("PROMETHEUS_URL"):
+        checks.append(PrometheusProbe(PrometheusReader(prometheus_origin)))
+        checks.append(MetricsFreshProbe(PrometheusReader(prometheus_origin)))
     if pihole := load_pihole():
         checks.append(PiholeDnsProbe(pihole[0]))
         if pihole[1]:

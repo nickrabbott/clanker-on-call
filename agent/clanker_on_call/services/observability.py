@@ -222,6 +222,25 @@ class PrometheusReader:
             raise ServiceError("Unrecognized Prometheus response")
         return data["data"]
 
+    def probe_ready(self) -> dict:
+        request = urllib.request.Request(f"{self.origin}/-/ready")
+        start = time.monotonic()
+        evidence: dict = {"healthy": None, "reachable": None}
+        try:
+            with open_response(request, "Prometheus", timeout=TIMEOUT_SECONDS) as response:
+                evidence["status_code"] = response.status
+                body = response.read(LIMIT + 1)
+                if response.status != 200 or len(body) > LIMIT or b"Ready" not in body:
+                    raise ServiceError("Unrecognized Prometheus readiness response")
+                evidence.update(reachable=True, healthy=True)
+        except ServiceError as error:
+            if error.details.get("status_code") == 503:
+                evidence.update(reachable=True, healthy=False, status_code=503)
+            else:
+                evidence.update(error=str(error), code=error.code, **error.details)
+        evidence["duration_ms"] = round((time.monotonic() - start) * 1000, 2)
+        return evidence
+
     def metrics(self, search: str, start: int, end: int) -> dict:
         """Metric names containing search, with type and help, and the labels that tell series apart."""
         window = {"start": start, "end": end}

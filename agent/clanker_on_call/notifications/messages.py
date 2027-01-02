@@ -28,6 +28,9 @@ CHECKS = {
     "pihole-blocking": ("Pi-hole blocking", "Check whether blocking was paused and whether the blocklist update (gravity) is running."),
     "grafana": ("Grafana", "Check the Grafana container and its database. Dashboards and alerting may be unavailable."),
     "loki": ("Loki", "Check the Loki container, storage and readiness. Log queries and ingestion may be unavailable."),
+    "prometheus": ("Prometheus", "Check the Prometheus app, its storage and readiness. Metric history may be unavailable."),
+    "metrics-fresh": ("Metrics", "Check the Alloy service on the named host and its remote write to Prometheus. Investigations see no recent metrics from it."),
+    "logs-fresh": ("Logs", "Check the log shipper for the named job (Alloy on TrueNAS, or Promtail) and Loki ingestion. Investigations see no recent logs from it."),
     "npm-admin": ("NPM admin", "Check the Nginx Proxy Manager container and admin port. Proxied routes may still work."),
     "npm-proxy": ("NPM proxy", "Check the NPM container, port 443, the proxy host entry and certificate renewal."),
 }

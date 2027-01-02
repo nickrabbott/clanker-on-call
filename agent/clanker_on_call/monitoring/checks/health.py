@@ -1,5 +1,7 @@
 """Check that a service is up."""
 
+import time
+
 from clanker_on_call.monitoring.checks.runner import Reading
 from clanker_on_call.monitoring.measurements import CONDITIONS, Measurement
 from clanker_on_call.services.vm import UbuntuMcpClient
@@ -7,7 +9,8 @@ from clanker_on_call.services.hdhomerun import HdHomerunClient
 from clanker_on_call.services.nginx import NpmClient
 from clanker_on_call.services.calibre import CalibreWebClient
 from clanker_on_call.services.cloudflared import CloudflareTunnelClient
-from clanker_on_call.services.observability import GrafanaClient, LokiClient
+from clanker_on_call.services.errors import ServiceError
+from clanker_on_call.services.observability import GrafanaClient, LokiClient, LokiReader, PrometheusReader
 from clanker_on_call.services.pihole import PiholeApi, PiholeDns
 
 
@@ -398,3 +401,81 @@ class UbuntuMcpProbe:
     def check(self) -> tuple[bool, str]:
         self.client.check_connection()
         return True, "MCP session initialized"
+
+
+METRICS_STALE_SECONDS = 300
+LOGS_QUIET_SECONDS = 3600
+
+
+class PrometheusProbe:
+    name = "prometheus"
+
+    def __init__(self, reader: PrometheusReader):
+        self.reader = reader
+
+    def check(self) -> Reading:
+        evidence = self.reader.probe_ready()
+        if evidence["healthy"] is None:
+            raise RuntimeError(evidence["error"])
+        state = "Ready" if evidence["healthy"] else "Not ready"
+        return Reading(evidence["healthy"], f"{state} · {evidence['duration_ms']} ms",
+                       (Measurement("latency", evidence["duration_ms"], "ms"),))
+
+
+class MetricsFreshProbe:
+    """Every host that sent metrics in the last hour must have sent one in the last five minutes.
+
+    Catches a stopped shipper, which otherwise looks like a quiet system: metrics just stop.
+    """
+
+    name = "metrics-fresh"
+    QUERY = "time() - max by (host) (max_over_time(timestamp(up)[1h:1m]))"
+
+    def __init__(self, reader: PrometheusReader):
+        self.reader = reader
+
+    def check(self) -> Reading:
+        try:
+            result = self.reader.query(self.QUERY, None, int(time.time()), 0)
+        except ServiceError as error:
+            raise RuntimeError(str(error)) from None
+        ages = {}
+        for series in result.get("series") or []:
+            host = (series.get("metric") or {}).get("host") or "unlabelled"
+            try:
+                ages[host] = float(series["value"])
+            except (KeyError, TypeError, ValueError):
+                continue
+        if not ages:
+            return Reading(False, "No metrics received in the last hour")
+        stale = sorted(host for host, age in ages.items() if age > METRICS_STALE_SECONDS)
+        oldest = max(ages.values())
+        summary = (f"Stale: {', '.join(stale)} · newest sample {oldest / 60:.0f} min old" if stale
+                   else f"{len(ages)} hosts reporting · oldest {oldest:.0f} s")
+        return Reading(not stale, summary, (Measurement("oldest_sample", round(oldest), "s", METRICS_STALE_SECONDS, "max"),))
+
+
+class LogsFreshProbe:
+    """Every log job seen in the last day must have sent a line in the last hour."""
+
+    name = "logs-fresh"
+
+    def __init__(self, reader: LokiReader):
+        self.reader = reader
+
+    def check(self) -> Reading:
+        now = time.time_ns()
+        try:
+            labels = self.reader.labels(now - 86_400 * 10**9, now)
+            jobs = set((labels["labels"].get("job") or {}).get("values") or [])
+            recent = self.reader.query_range('sum by (job) (count_over_time({job=~".+"}[1h]))',
+                                             now - LOGS_QUIET_SECONDS * 10**9, now, 100, "backward", "1h")
+        except ServiceError as error:
+            raise RuntimeError(str(error)) from None
+        if not jobs:
+            return Reading(False, "No logs received in the last day")
+        active = {(series.get("metric") or {}).get("job") for series in recent.get("series") or []
+                  if any(float(value) > 0 for _, value in series.get("values") or [])}
+        quiet = sorted(jobs - active)
+        summary = (f"Quiet for an hour: {', '.join(quiet)}" if quiet else f"{len(jobs)} log jobs arriving")
+        return Reading(not quiet, summary, (Measurement("quiet_jobs", len(quiet), "jobs", 0, "max"),))
