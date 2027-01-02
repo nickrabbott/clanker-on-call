@@ -95,7 +95,9 @@ READERS = {
     "journal": ToolSpec(
         "ubuntu_journal",
         "Read the Ubuntu VM's systemd journal, for the whole VM or one unit. Filter by time, priority, boot or "
-        "regular expression. Use long ranges such as -3y to see how long something has been happening.",
+        "regular expression. Use long ranges such as -3y to see how long something has been happening. A search "
+        "that runs out of time returns the newest matches found with complete false and a note of how far back "
+        "it searched.",
         JournalArguments),
     "journal_span": ToolSpec(
         "ubuntu_journal_span",

@@ -135,17 +135,20 @@ def test_journal_rejects_unsafe_inputs(arguments):
 
 def test_journal_builds_a_fixed_command(monkeypatch):
     commands = []
-    monkeypatch.setattr(readers, "_run", lambda command, **kw: commands.append(command) or (["2020-01-01 a"], ""))
+    monkeypatch.setattr(readers, "_stream", lambda command, limit, **kw: commands.append(command) or (
+        ["2020-01-02 b", "2020-01-01 a"], "", True))
     result = readers.journal(unit="nessus-exporter.service", since="-3y", priority="err", lines=5)
     assert commands[0][:5] == ["journalctl", "--no-pager", "-o", "short-iso", "-q"]
     assert ["-u", "nessus-exporter.service"] == commands[0][5:7]
-    assert commands[0][-2:] == ["-n", "5"] and result["entries"] == ["2020-01-01 a"]
+    # Read newest first, returned oldest first.
+    assert commands[0][-3:] == ["-r", "-n", "5"] and result["entries"] == ["2020-01-01 a", "2020-01-02 b"]
+    assert result["complete"] is True and "note" not in result
     readers.journal(unit="x.service", lines=1, oldest_first=True)
-    assert "-n" not in commands[1]
+    assert "-n" not in commands[1] and "-r" not in commands[1]
 
 
 def test_journal_reports_errors_when_empty(monkeypatch):
-    monkeypatch.setattr(readers, "_run", lambda command, **kw: ([], "Failed to parse timestamp\n"))
+    monkeypatch.setattr(readers, "_stream", lambda command, limit, **kw: ([], "Failed to parse timestamp\n", True))
     assert readers.journal()["error"] == "Failed to parse timestamp"
 
 
@@ -525,3 +528,32 @@ def test_resolve_validates_and_reports(monkeypatch):
     assert readers.resolve("missing.home.arpa") == {
         "name": "missing.home.arpa", "resolved": False, "error": "Name or service not known",
         "ms": readers.resolve("missing.home.arpa")["ms"]}
+
+
+def test_slow_commands_return_what_arrived():
+    lines, _, complete = readers._stream(["sh", "-c", "echo one; echo two; sleep 5; echo three"], 10, timeout=1)
+    assert lines == ["one", "two"] and complete is False
+    lines, _, complete = readers._stream(["sh", "-c", "echo one; echo two"], 10, timeout=5)
+    assert lines == ["one", "two"] and complete is True
+    lines, _, complete = readers._stream(["sh", "-c", "yes line"], 3, timeout=5)
+    assert lines == ["line"] * 3 and complete is True
+
+
+def test_a_timed_out_journal_search_keeps_its_newest_entries(monkeypatch):
+    monkeypatch.setattr(readers, "_stream", lambda command, limit, **kw: (
+        ["2027-01-02T02:00:00+0000 host kernel: nfs: server not responding",
+         "2026-12-20T10:00:00+0000 host kernel: nfs: server not responding"], "", False))
+    result = readers.journal(since="-30d", grep="nfs", lines=100)
+    assert result["complete"] is False and len(result["entries"]) == 2
+    assert "Entries earlier than 2026-12-20T10:00:00+0000 were not searched" in result["note"]
+
+
+def test_journal_span_survives_a_slow_boot_listing(monkeypatch):
+    monkeypatch.setattr(readers, "_stream", lambda command, limit, **kw: (["2026-08-28 first"], "", True))
+
+    def slow(command, **kwargs):
+        raise readers.ReadError("journalctl timed out after 10 s")
+
+    monkeypatch.setattr(readers, "_run", slow)
+    span = readers.journal_span()
+    assert span["first_entry"] == "2026-08-28 first" and span["boots_retained"] is None

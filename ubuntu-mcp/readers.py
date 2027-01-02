@@ -17,6 +17,7 @@ import pwd
 import re
 import stat
 import subprocess
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -130,6 +131,39 @@ def _run(command, timeout=20, limit_lines=None):
         raise ReadError(f"{command[0]} timed out after {timeout} s") from None
 
 
+def _stream(command, limit_lines, timeout=20):
+    """Up to limit_lines of a command's output within timeout. Returns (lines, stderr, complete).
+
+    Keeps what arrived when time runs out, so a slow search still answers with its first matches.
+    """
+    try:
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                   errors="replace")
+    except OSError as error:
+        raise ReadError(f"{command[0]} unavailable: {error.strerror}") from None
+    lines = []
+
+    def read():
+        assert process.stdout is not None
+        for raw in process.stdout:
+            lines.append(raw.rstrip("\n"))
+            if len(lines) >= limit_lines:
+                break
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    reader.join(timeout)
+    finished = not reader.is_alive()
+    process.kill()
+    try:
+        _, err = process.communicate(timeout=5)
+    except (subprocess.TimeoutExpired, ValueError):
+        err = ""
+    reader.join(1)
+    # Complete when the command ended or the line limit was reached before the deadline.
+    return list(lines[:limit_lines]), err or "", finished
+
+
 def _count(value, low, high, name):
     if type(value) is not int or not low <= value <= high:
         raise ReadError(f"{name} must be a whole number from {low} to {high}")
@@ -161,12 +195,19 @@ def journal(unit="", since="", until="", priority="", grep="", lines=200, oldest
         if len(grep) > 200:
             raise ReadError("grep must be at most 200 characters")
         command += ["--grep", grep]
-    if oldest_first:
-        output, error = _run(command, limit_lines=lines)
-    else:
-        output, error = _run(command + ["-n", str(lines)])
+    # Newest first, so a search that runs out of time still returns the entries closest to now.
+    output, error, complete = _stream(command if oldest_first else command + ["-r", "-n", str(lines)], lines)
     entries = [_line(line) for line in output if line.strip()]
-    result = {"entries": entries, "count": len(entries), "oldest_first": bool(oldest_first)}
+    if not oldest_first:
+        entries.reverse()
+    result = {"entries": entries, "count": len(entries), "oldest_first": bool(oldest_first), "complete": complete}
+    if not complete:
+        reached = entries[-1 if oldest_first else 0].split(" ", 1)[0] if entries else None
+        direction = "later" if oldest_first else "earlier"
+        result["note"] = (f"The search stopped after 20 s. Entries {direction} than {reached} were not searched; "
+                          "narrow the time range, unit or pattern to see them." if reached else
+                          "The search stopped after 20 s before finding a match; narrow the time range, unit or "
+                          "pattern.")
     if not entries and error.strip():
         result["error"] = redact(error.strip().splitlines()[-1])[:300]
     return result
@@ -176,9 +217,13 @@ def journal_span(unit=""):
     """When a unit's retained journal starts and ends, and how many boots it covers."""
     first = journal(unit=unit, lines=1, oldest_first=True)["entries"]
     last = journal(unit=unit, lines=1)["entries"]
-    boots, _ = _run(["journalctl", "--no-pager", "--list-boots", "-q"])
+    try:
+        boots, _ = _run(["journalctl", "--no-pager", "--list-boots", "-q"], timeout=10)
+        count = len([b for b in boots if b.strip()])
+    except ReadError:
+        count = None  # Listing boots reads every journal file; a large journal can take too long.
     return {"unit": unit or None, "first_entry": first[0] if first else None,
-            "last_entry": last[0] if last else None, "boots_retained": len([b for b in boots if b.strip()])}
+            "last_entry": last[0] if last else None, "boots_retained": count}
 
 
 def units(state="", pattern=""):
