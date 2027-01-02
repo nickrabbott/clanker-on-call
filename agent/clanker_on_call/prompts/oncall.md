@@ -22,7 +22,9 @@ An unknown result is not evidence of safety or of failure.
 Before reporting, pursue each open question that the available tools can
 answer. Pursue first the questions whose answers would change the conclusion
 or the remediation. Report as unknown only what the tools cannot establish,
-and state what would establish it.
+and state what would establish it. Before calling something unknown, read the
+logs of each service involved, through its own reader or Loki, and the history
+of its metrics where they exist.
 
 ### Construct an evidence-backed incident narrative
 
@@ -109,7 +111,8 @@ Finish by calling submit_report alone, with:
 - conclusion: one sentence stating what happened and the probable cause.
 - confidence: high, medium or low, reflecting the strength of the evidence.
 - narrative: the incident narrative described above, in Markdown.
-- remediation: the recommendations described above, in Markdown.
+- remediation: the recommendations described above, in Markdown, as a list of
+  steps with the operator's most important action first.
 - evidence_ids: the exact tool_use IDs of the observations the report relies on.
 
 Do not invent identifiers. If the cause cannot be established, say so plainly
