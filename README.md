@@ -1,9 +1,9 @@
 # Clanker on Call
 
-Clanker on Call is a self-hosted triage agent for my homelab.
+Clanker on Call is a self-hosted incident response agent for my homelab.
 
-It watches every service, opens incidents when checks fail and investigates
-them the way an on-call engineer would: it reads logs, metrics, service APIs
+It watches every service, opens incidents when checks fail and triages them
+the way an on-call engineer would: it reads logs, metrics, service APIs
 and configuration across the whole lab, follows the evidence from one system
 to the next and writes up what happened, why, and what to do about it. It can
 also investigate anything a person asks. Investigations read everything and

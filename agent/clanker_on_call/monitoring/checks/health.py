@@ -451,7 +451,7 @@ class MetricsFreshProbe:
         stale = sorted(host for host, age in ages.items() if age > METRICS_STALE_SECONDS)
         oldest = max(ages.values())
         summary = (f"Stale: {', '.join(stale)} · newest sample {oldest / 60:.0f} min old" if stale
-                   else f"{len(ages)} hosts reporting · oldest {oldest:.0f} s")
+                   else f"{len(ages)} host{'s' if len(ages) != 1 else ''} reporting · oldest {oldest:.0f} s")
         return Reading(not stale, summary, (Measurement("oldest_sample", round(oldest), "s", METRICS_STALE_SECONDS, "max"),))
 
 
@@ -477,5 +477,6 @@ class LogsFreshProbe:
         active = {(series.get("metric") or {}).get("job") for series in recent.get("series") or []
                   if any(float(value) > 0 for _, value in series.get("values") or [])}
         quiet = sorted(jobs - active)
-        summary = (f"Quiet for an hour: {', '.join(quiet)}" if quiet else f"{len(jobs)} log jobs arriving")
+        summary = (f"Quiet for an hour: {', '.join(quiet)}" if quiet
+                   else f"{len(jobs)} log job{'s' if len(jobs) != 1 else ''} arriving")
         return Reading(not quiet, summary, (Measurement("quiet_jobs", len(quiet), "jobs", 0, "max"),))

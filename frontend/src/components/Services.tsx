@@ -11,6 +11,7 @@ import pihole from '../assets/services/pihole.png'
 import npm from '../assets/services/nginx.png'
 import grafana from '../assets/services/grafana.svg'
 import loki from '../assets/services/loki.png'
+import prometheus from '../assets/services/prometheus.svg'
 import { age, displayStatus, local, serviceName } from '../display'
 import type { Service, Incident, Snapshot } from '../useSnapshot'
 import { checkLabel, groupChecks, serviceStatus } from '../serviceGroups'
@@ -26,6 +27,7 @@ const logos: Record<string, string> = {
   npm,
   grafana,
   loki,
+  prometheus,
   calibre,
 }
 
