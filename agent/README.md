@@ -173,6 +173,13 @@ then makes only the reviewed GETs in `services/npm_reads.py`, built from the
 description NPM serves at `/api/schema`. Certificate downloads and tokens are
 refused; DNS provider credentials and access list passwords are redacted.
 
+With `services.pihole.api_version = 5`, `pihole_get` reads Pi-hole's totals,
+queries over time, top domains and clients, upstream servers, cache, domain
+lists and individual queries, decoded into words. Pi-hole v5 takes actions such
+as disabling blocking as GET parameters, unauthenticated when no web password
+is set, so the reader builds every query string itself from fixed read commands
+and typed options.
+
 ```bash
 ./dev tools list
 ./dev doctor

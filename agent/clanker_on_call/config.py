@@ -39,7 +39,7 @@ from clanker_on_call.tools.jellyfin import (
 from clanker_on_call.tools.nginx import NpmAdminHealthTool, NpmGetTool, NpmProxyHealthTool
 from clanker_on_call.tools.homelab import CalibreWebHealthTool, CloudflaredReadyTool
 from clanker_on_call.tools.observability import GrafanaGetTool, GrafanaHealthTool, LokiLabelsTool, LokiQueryTool, LokiReadyTool, PrometheusMetricsTool, PrometheusQueryTool
-from clanker_on_call.tools.pihole import PiholeDnsTool, PiholeStatsTool
+from clanker_on_call.tools.pihole import PiholeDnsTool, PiholeStatsTool, PiholeReadTool
 from clanker_on_call.tools.registry import Registry, Tool, ToolSpec
 from clanker_on_call.tools.ubuntu import READERS as UBUNTU_READERS, UbuntuReader
 from clanker_on_call.tools.xmltv import ExportLogsTool, UbuntuHostTool, XmltvCoverageTool, XmltvStatus
@@ -378,6 +378,9 @@ def tool_factories() -> dict[ToolSpec, Callable[[], Tool]]:
         factories[PiholeDnsTool.spec] = lambda: PiholeDnsTool(pihole_dns)
         if pihole_api:
             factories[PiholeStatsTool.spec] = lambda: PiholeStatsTool(pihole_api)
+            if pihole_api.version == 5:
+                # v6 serves a different API; its reader would follow its own description.
+                factories[PiholeReadTool.spec] = lambda: PiholeReadTool(pihole_api, budget)
     if tunnel := load_cloudflare_tunnel():
         factories[CloudflaredReadyTool.spec] = lambda: CloudflaredReadyTool(tunnel)
     if calibre_origin := lan_origin("CALIBRE_WEB_URL"):

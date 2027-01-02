@@ -46,6 +46,8 @@ class GuideReads:
         "grafana_get",
         # Nginx Proxy Manager API, GET only after a fixed login. Reviewed reads in services/npm_reads.py.
         "npm_get",
+        # Pi-hole v5, fixed read commands with query strings built in code.
+        "pihole_get",
         # Jellyfin API, GET only. Reviewed reads and parameters in services/jellyfin_reads.py.
         "jellyfin_get",
         # TrueNAS REST, GET only. Credential endpoints refused and secret fields redacted in the client.
