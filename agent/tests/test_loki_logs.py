@@ -135,3 +135,16 @@ def test_malformed_queries_never_leave_the_agent(arguments):
 
 def test_loki_readers_are_permitted():
     assert {"loki_labels", "loki_query"} <= GuideReads.names
+
+
+def test_parsed_json_logs_keep_only_the_streams_their_lines_use():
+    from clanker_on_call.tools.sanitize import clean, fit
+
+    # | json makes every line its own stream, with all its fields, cookie included, as labels.
+    streams = [{"job": "nginx-proxy-manager", "request_uri": f"/p{n}", "http_cookie": "cf_clearance=secret",
+                "http_user_agent": "Mozilla/5.0 " * 20} for n in range(500)]
+    entries = [{"time": f"2027-01-02T00:{n // 60:02d}:{n % 60:02d}", "stream": n, "line": f"line {n}"} for n in range(500)]
+    result = fit(clean({"type": "logs", "streams": streams, "entries": entries, "count": 500}, ()), 8000, keep_end=True)
+    assert result["entries"][-1] == {"time": "2027-01-02T00:08:19", "stream": len(result["streams"]) - 1, "line": "line 499"}
+    assert len(result["streams"]) == len(result["entries"]) and result["omitted"] > 0
+    assert "secret" not in json.dumps(result) and result["streams"][0]["http_cookie"] == "[redacted]"
