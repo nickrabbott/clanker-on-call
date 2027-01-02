@@ -17,6 +17,8 @@ from clanker_on_call.tools.evidence import snapshot
 from clanker_on_call.tools.registry import Observation, Registry, ToolCall
 from clanker_on_call.tools.sanitize import clean
 
+# Enough IDs for any investigation within the default call budget.
+CITABLE_LIMIT = 60
 # Enough to see what was asked, such as a path, query or time range, without storing large model output.
 ARGUMENTS_LIMIT = 600
 
@@ -41,6 +43,12 @@ async def investigate(
     corrections = 2
 
     def reject(call_ids: tuple[str, ...], reason: str) -> None:
+        # Evidence rejections name the observations the report can cite, in the order they arrived.
+        # Other rejections keep their reason unchanged. Rejections carry an error, so they never appear.
+        if "evidence_ids" in reason:
+            citable = [o.call_id for o in observations if o.error is None][-CITABLE_LIMIT:]
+            if citable:
+                reason += f". IDs you can cite: {', '.join(citable)}. Cite the ones your report relies on"
         for call_id in call_ids:
             observations.append(Observation(call_id, error=f"Report rejected: {reason}. Fix it and call submit_report again."))
             trace({"read_failed": False, "tool": "submit_report", "id": call_id, "error": f"Report rejected: {reason}",

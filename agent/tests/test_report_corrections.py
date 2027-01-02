@@ -85,3 +85,27 @@ def test_no_correction_on_the_last_turn():
     model = ScriptedModel(read(), Turn(Rejection(("bad",), "narrative: too short"), 1, 1))
     result, _, _ = run(model, max_turns=2)
     assert result.reason == StopReason.INCONCLUSIVE
+
+
+def test_evidence_rejections_list_the_observations_that_can_be_cited():
+    model = ScriptedModel(read(), Turn(Rejection(("bad",), "evidence_ids: Field required"), 1, 1), finish())
+    result, events, model = run(model)
+    assert result.reason == StopReason.COMPLETED
+    error = model.requests[2][0].observations[-1].error
+    assert error == ("Report rejected: evidence_ids: Field required. IDs you can cite: read. "
+                     "Cite the ones your report relies on. Fix it and call submit_report again.")
+    assert "bad" not in error.split("cite:")[1]  # the rejected report's own ID is never offered
+
+
+def test_other_rejections_keep_their_reason():
+    model = ScriptedModel(read(), Turn(Rejection(("bad",), "confidence: Input should be 'high'"), 1, 1), finish())
+    _, _, model = run(model)
+    assert model.requests[2][0].observations[-1].error == (
+        "Report rejected: confidence: Input should be 'high'. Fix it and call submit_report again.")
+
+
+def test_unknown_citations_are_answered_with_the_valid_ones():
+    model = ScriptedModel(read(), finish(evidence_ids=["invented"]), finish())
+    _, _, model = run(model)
+    error = model.requests[2][0].observations[-1].error
+    assert "not among successful observations: invented" in error and "IDs you can cite: read." in error
