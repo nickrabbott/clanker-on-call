@@ -27,7 +27,7 @@ async def _probe(name, factory, arguments, limits):
     tool = factory()
     return await dispatch(
         ToolCall("cli-1", name, arguments),
-        incident=Incident("cli", "tv-guide", "Operator diagnostic"),
+        incident=Incident("cli", "homelab", "Operator diagnostic"),
         registry={tool.spec.name: tool}, policy=GuideReads(), limits=limits,
     )
 

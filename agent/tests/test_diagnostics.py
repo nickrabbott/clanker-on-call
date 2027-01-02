@@ -167,9 +167,23 @@ def test_operator_guidance_and_alert_are_separate():
     from clanker_on_call.incidents.models import Incident
 
     for source in ("manual", "monitor"):
-        incident = Incident(source, "tv-guide", "untrusted message")
+        incident = Incident(source, "jellyfin-guide", "untrusted message")
         context = build_context(incident, (), guidance="focus on schedule", xmltv_available=False)
         assert "untrusted message" in context.problem
         assert "untrusted message" not in context.instructions
         assert ("focus on schedule" in context.instructions) == (source == "manual")
         assert "coverage as unknown" in context.instructions
+
+
+def test_the_xmltv_note_appears_only_for_guide_incidents():
+    from clanker_on_call.agent.context import build_context
+    from clanker_on_call.incidents.models import Incident
+
+    def note(resource, summary):
+        return "coverage as unknown" in build_context(Incident("manual", resource, summary), (),
+                                                      xmltv_available=False).instructions
+
+    assert note("xmltv-file", "Coverage below target")
+    assert note("homelab", "Live TV guide looks shorter than usual in Jellyfin")
+    assert not note("homelab", "Web pages feel slow to load on the LAN")
+    assert not note("pihole", "DNS failing")
