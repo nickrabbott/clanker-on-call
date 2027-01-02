@@ -64,9 +64,10 @@ class NpmGetTool:
         name="npm_get",
         description=(
             "Read Nginx Proxy Manager's API with GET: proxy, redirection and 404 hosts, streams, certificates and "
-            "their expiry, access lists, settings, the audit log, host statistics and nginx access and error logs "
-            "through /logs/tail. Only reviewed reads are allowed; certificate keys and tokens are refused and "
-            "secret fields are redacted."
+            "their expiry, access lists, settings and host statistics. /logs and /audit-log need an admin and "
+            "answer 403 to this View-only user: read NPM's access and error logs from Loki with "
+            "loki_query and job=\"nginx-proxy-manager\". Only reviewed reads are allowed; certificate keys and "
+            "tokens are refused and secret fields are redacted."
         ),
         input_model=NpmGetArguments,
     )

@@ -9,8 +9,14 @@ PROMPT = (Path(__file__).parents[1] / "prompts/oncall.md").read_text()
 
 
 def build_context(incident: Incident, observations: tuple[Observation, ...], *,
-                  guidance: str = "", xmltv_available: bool = True) -> Context:
+                  guidance: str = "", xmltv_available: bool = True, homelab: str = "") -> Context:
     instructions = PROMPT
+    if homelab:
+        instructions += (
+            "\n## Homelab context\n\nWritten by the operator. It describes what exists, how it connects and "
+            "what is intended. Prefer it to assumptions, and confirm current state with the tools: it can be out "
+            "of date.\n\n" + homelab
+        )
     if incident.source == "verification":
         instructions += (
             "\nThis is a read-only follow-up. Reassess the previous action using fresh evidence. "

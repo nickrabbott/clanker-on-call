@@ -10,6 +10,9 @@
 # Omit a service to leave its checks and tools off.
 
 [clanker]
+# Operator-written Markdown about the homelab, sent with every investigation (at most 24 KiB).
+# Keep it outside the repository. Optional: without it, investigations run without context.
+# context_dir = { file = "context" }
 # auto = false                  # automatic read-only investigations of confirmed incidents
 # daily_runs = 20
 # history_days = 30

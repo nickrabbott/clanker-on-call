@@ -12,7 +12,8 @@ from pydantic import PositiveFloat, PositiveInt, TypeAdapter, ValidationError
 
 from clanker_on_call.settings_file import describe
 from clanker_on_call.config import (
-    CONFIRMATION_SECONDS, DEFAULT_DAILY_RUNS, Limits, SettingError, get_setting, load_schedule, tool_factories,
+    CONFIRMATION_SECONDS, DEFAULT_DAILY_RUNS, Limits, SettingError, get_setting, homelab_context, load_schedule,
+    tool_factories,
 )
 from clanker_on_call.history import History
 from clanker_on_call.incidents.models import Incident
@@ -208,6 +209,13 @@ async def _doctor(factories, limits):
         show("OK", "SQLite", "Write verified and rolled back")
     except (SettingError, OSError, sqlite3.Error):
         show("FAIL", "SQLite", "Check CLANKER_DATA, permissions and available space")
+    if get_setting("CLANKER_CONTEXT_DIR", ""):
+        text, problems = homelab_context()
+        for problem in problems:
+            show("WARN", "Homelab context", problem)
+        if text:
+            files = text.count("\n### ") + text.startswith("### ")
+            show("OK", "Homelab context", f"{files} files, {len(text.encode()) / 1024:.1f} KiB sent with every investigation")
     state, message = _model_check()
     show(state, "ChatGPT" if get_setting("MODEL_PROVIDER", "anthropic") == "openai" else "Anthropic", message)
     for name in CONFIRMATION_SECONDS:

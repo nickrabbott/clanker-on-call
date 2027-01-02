@@ -491,3 +491,36 @@ def model_provider() -> str:
     elif provider != "anthropic":
         raise SettingError("Choose MODEL_PROVIDER=anthropic or openai")
     return provider
+
+
+# Operator-written Markdown that describes the homelab: who operates it, what runs where, what depends on
+# what, where logs and metrics live and what is intended. Sent with every investigation, so it is bounded.
+CONTEXT_LIMIT = 24 * 1024
+
+
+def homelab_context() -> tuple[str, list[str]]:
+    """The context files' text in name order, and any problems. Empty text when none are configured or found."""
+    setting = get_setting("CLANKER_CONTEXT_DIR", "")
+    if not setting:
+        return "", []
+    directory = Path(setting)
+    if not directory.is_dir():
+        return "", [f"clanker.context_dir {directory} is not a directory"]
+    parts, problems, size = [], [], 0
+    for path in sorted(directory.glob("*.md")):
+        try:
+            text = path.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeDecodeError) as error:
+            problems.append(f"{path.name} unreadable: {type(error).__name__}")
+            continue
+        if not text:
+            continue
+        section = f"### {path.stem}\n\n{text}\n"
+        if size + len(section.encode()) > CONTEXT_LIMIT:
+            problems.append(f"Context files exceed {CONTEXT_LIMIT // 1024} KiB; {path.name} and later files left out")
+            break
+        parts.append(section)
+        size += len(section.encode())
+    if not parts and not problems:
+        problems.append(f"No Markdown files in clanker.context_dir {directory}")
+    return "\n".join(parts), problems

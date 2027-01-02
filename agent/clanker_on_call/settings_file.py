@@ -27,6 +27,7 @@ SECTIONS: dict[str, dict[str, tuple[str, str]]] = {
         "history_days": ("CLANKER_HISTORY_DAYS", "int"),
         "data_dir": ("CLANKER_DATA", "str"),
         "auth_dir": ("CLANKER_AUTH_DIR", "str"),
+        "context_dir": ("CLANKER_CONTEXT_DIR", "path"),
         "dashboard_url": ("CLANKER_DASHBOARD_URL", "str"),
         "access_team": ("CLANKER_ACCESS_TEAM", "str"),
         "access_aud": ("CLANKER_ACCESS_AUD", "str"),

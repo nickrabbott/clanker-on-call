@@ -130,6 +130,13 @@ with their stream labels. Both use Loki's read API only. Results are bounded,
 shortened to the newest lines when large, and secret-looking values are
 redacted. Whatever Promtail ships becomes visible without code changes.
 
+With `clanker.context_dir` set, every Markdown file in that directory is sent
+with each investigation, in name order, up to 24 KiB: who operates the
+homelab, what runs where, what depends on what, where logs and metrics live and
+what is intended. The files are read per run, so edits apply without a restart.
+Without the setting or the files, investigations run as before; doctor reports
+what it found.
+
 With `services.prometheus.url` set, investigations can read metric history.
 `prometheus_metrics` lists metric names matching a search, with type and help,
 and the labels that tell series apart. `prometheus_query` runs any PromQL
@@ -166,9 +173,10 @@ out. Endpoints that act, proxy to data sources or return credentials are
 refused, and `decrypt` is never accepted.
 
 With `services.npm.email` and `password` set for a user whose permissions are
-all View, `npm_get` reads Nginx Proxy Manager: proxy, redirection and 404
+all View, with item visibility set to all items, `npm_get` reads Nginx Proxy Manager: proxy, redirection and 404
 hosts, streams, certificates, access lists, settings, the audit log, host
-statistics and nginx logs through `/logs/tail`. It logs in with a fixed request,
+statistics. NPM serves `/logs` and `/audit-log` only to admins, so a View-only
+user reads NPM's logs from Loki instead. It logs in with a fixed request,
 then makes only the reviewed GETs in `services/npm_reads.py`, built from the
 description NPM serves at `/api/schema`. Certificate downloads and tokens are
 refused; DNS provider credentials and access list passwords are redacted.

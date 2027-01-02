@@ -18,7 +18,7 @@ from clanker_on_call.tools.registry import Observation, Registry
 
 async def investigate(
     incident: Incident, *, model: Model, registry: Registry, policy: Policy, limits: Limits,
-    guidance: str = "", secrets: tuple[str, ...] = (),
+    guidance: str = "", secrets: tuple[str, ...] = (), homelab: str = "",
     trace: Callable[[dict], None] = lambda event: None,
 ) -> Outcome:
     observations: list[Observation] = []
@@ -38,7 +38,7 @@ async def investigate(
         async with asyncio.timeout(limits.deadline_seconds):
             for number in range(1, limits.max_turns + 1):
                 turn = await model.generate(
-                    build_context(incident, tuple(observations), guidance=guidance,
+                    build_context(incident, tuple(observations), guidance=guidance, homelab=homelab,
                                   xmltv_available="get_xmltv_coverage" in registry), specs,
                     max_output_tokens=limits.max_output_tokens,
                 )
