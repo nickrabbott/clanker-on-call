@@ -282,7 +282,25 @@ Keep one Python application and the existing Ubuntu MCP service. MCP is a
 transport behind a named service adapter. Investigations get broad read-only
 access to the VM through its readers: journal, units, logs, configuration,
 file metadata, disk usage, packages, processes, resource pressure, network state and mounts. The server decides what is readable
-and redacts secrets; the agent fits each result to the observation limit. The server's current shared bearer
+and redacts secrets; the agent fits each result to the observation limit.
+
+Other services are read over their own HTTP APIs: Loki and Prometheus through
+their query APIs, and TrueNAS, Jellyfin, Grafana, Nginx Proxy Manager and
+Pi-hole through reviewed reads. Several of these APIs serve actions as GET, so
+GET alone is not trusted. Each service's allowed reads are a checked-in list,
+built from the API description the service serves and reviewed by hand, with
+the query parameters each read accepts. Reads that act, call out, return
+credentials or stream media are listed separately and refused before any
+request is sent. Secret-named fields are redacted. Where a service offers a
+read-only role, the agent's credential uses it as a second barrier.
+
+Operator-written Markdown about the homelab (ownership, topology,
+dependencies, where evidence lives and intended state) is sent with every
+investigation when configured. It is trusted context, unlike tool results,
+and is bounded in size. Freshness checks fail when metrics or logs stop
+arriving, so a stopped shipper is not mistaken for a quiet system.
+
+The Ubuntu MCP server's current shared bearer
 token also permits writes over plain HTTP. Validate network isolation and
 credential scope before unattended use. Running on TrueNAS shares its failure
 domain, so complete NAS loss needs independent monitoring.
